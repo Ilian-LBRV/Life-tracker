@@ -1,0 +1,1413 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no" />
+<meta name="theme-color" content="#0f0f12" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Life Tracker" />
+<title>Life Tracker</title>
+
+<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone@7/babel.min.js"></script>
+<script src="https://unpkg.com/dexie@4/dist/dexie.min.js"></script>
+
+<style>
+  :root {
+    --bg: #0f0f12;
+    --card: #1a1a1f;
+    --card-2: #222229;
+    --border: #2a2a32;
+    --text: #ececf1;
+    --accent: #6c8cff;
+    --muted: #8a8a96;
+    --success: #4ade80;
+    --danger: #ef4444;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+    font-size: 16px; line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
+    overscroll-behavior-y: none;
+  }
+  button, input, select, textarea { font: inherit; color: inherit; }
+
+  .app { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
+  .main {
+    flex: 1;
+    padding-top: calc(env(safe-area-inset-top) + 12px);
+    padding-bottom: calc(env(safe-area-inset-bottom) + 84px);
+  }
+  .container { max-width: 640px; margin: 0 auto; padding: 0 16px; }
+  .page-title { font-size: 28px; font-weight: 700; margin: 8px 0 16px; letter-spacing: -0.5px; }
+
+  /* Navigation */
+  .nav {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
+    display: flex; justify-content: space-around;
+    background: rgba(15, 15, 18, 0.92);
+    backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+    border-top: 1px solid var(--border);
+    padding: 6px 4px calc(env(safe-area-inset-bottom) + 6px);
+  }
+  .nav-item {
+    flex: 1; background: none; border: none; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    color: var(--muted); font-size: 11px; padding: 6px 0;
+  }
+  .nav-item .nav-icon { font-size: 22px; line-height: 1; filter: grayscale(1); opacity: .7; }
+  .nav-item.active { color: var(--accent); }
+  .nav-item.active .nav-icon { filter: none; opacity: 1; }
+
+  /* Cards & forms */
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 14px; margin-bottom: 12px;
+  }
+  .card-title { font-weight: 600; margin: 0 0 10px; font-size: 15px; }
+  .label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 6px; }
+  .input, .select, textarea.input {
+    width: 100%; background: var(--card-2); border: 1px solid var(--border);
+    border-radius: 10px; padding: 11px 12px; outline: none;
+    font-size: 16px; /* évite le zoom iOS */
+    -webkit-appearance: none; appearance: none;
+  }
+  .select {
+    background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+    background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%;
+    background-size: 5px 5px; background-repeat: no-repeat; padding-right: 32px;
+  }
+  .input:focus, .select:focus { border-color: var(--accent); }
+  textarea.input { resize: vertical; min-height: 64px; }
+  input[type="color"].input { padding: 4px; height: 46px; }
+  input[type="datetime-local"].input, input[type="time"].input { min-height: 46px; }
+
+  /* Buttons */
+  .btn {
+    border: 1px solid transparent; border-radius: 10px; padding: 10px 14px;
+    font-weight: 600; cursor: pointer; display: inline-flex; align-items: center;
+    justify-content: center; gap: 6px; transition: opacity .15s, transform .05s;
+    background: var(--card-2); white-space: nowrap;
+  }
+  .btn:active { transform: scale(0.97); }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-secondary { background: var(--card-2); border-color: var(--border); }
+  .btn-danger { background: transparent; color: var(--danger); border-color: rgba(239,68,68,.35); }
+  .btn-ghost { background: transparent; color: var(--muted); }
+  .btn-block { width: 100%; }
+  .btn-sm { padding: 6px 10px; font-size: 13px; border-radius: 8px; }
+
+  /* Chips & tabs */
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    border: 1px solid var(--border); background: var(--card-2);
+    border-radius: 999px; padding: 6px 11px; font-size: 13px; cursor: pointer;
+    color: var(--muted);
+  }
+  .chip.active { color: #fff; }
+  .chip.locked { opacity: .85; cursor: default; }
+  .tabs {
+    display: flex; background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; padding: 3px; margin-bottom: 14px;
+  }
+  .tab {
+    flex: 1; background: none; border: none; padding: 8px 4px; border-radius: 9px;
+    color: var(--muted); font-weight: 600; font-size: 14px; cursor: pointer;
+  }
+  .tab.active { background: var(--card-2); color: var(--text); }
+
+  /* Task item */
+  .task {
+    display: flex; gap: 12px; align-items: flex-start;
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 12px; margin-bottom: 10px;
+  }
+  .task.done { opacity: .5; }
+  .task.done .task-name { text-decoration: line-through; }
+  .task-check {
+    flex-shrink: 0; width: 30px; height: 30px; border-radius: 50%;
+    border: 2px solid var(--border); background: transparent; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    color: #0f0f12; font-weight: 900; font-size: 15px; margin-top: 1px;
+  }
+  .task-check.checked { background: var(--success); border-color: var(--success); }
+  .task-body { flex: 1; min-width: 0; }
+  .task-name { font-weight: 600; word-break: break-word; }
+  .task-desc { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .task-meta { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-top: 6px; font-size: 12.5px; color: var(--muted); }
+  .task-actions { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+
+  /* Modal */
+  .modal-overlay {
+    position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,.6);
+    display: flex; align-items: flex-end; justify-content: center;
+    animation: fadeIn .15s ease;
+  }
+  .modal {
+    background: var(--card); border: 1px solid var(--border); border-bottom: none;
+    border-radius: 20px 20px 0 0; width: 100%; max-width: 640px;
+    max-height: 92vh; max-height: 92dvh; display: flex; flex-direction: column;
+    animation: slideUp .2s ease;
+  }
+  @media (min-width: 700px) {
+    .modal-overlay { align-items: center; }
+    .modal { border-radius: 20px; border-bottom: 1px solid var(--border); }
+  }
+  .modal-header { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+  .modal-title { font-weight: 700; font-size: 17px; margin: 0; }
+  .modal-close { background: var(--card-2); border: none; width: 30px; height: 30px; border-radius: 50%; cursor: pointer; color: var(--muted); font-size: 18px; line-height: 1; }
+  .modal-body { padding: 4px 16px calc(env(safe-area-inset-bottom) + 18px); overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes slideUp { from { transform: translateY(40px); opacity: .5; } to { transform: none; opacity: 1; } }
+
+  /* Layout helpers */
+  .row { display: flex; gap: 10px; align-items: center; }
+  .col { display: flex; flex-direction: column; gap: 6px; }
+  .space-between { justify-content: space-between; }
+  .wrap { flex-wrap: wrap; }
+  .grow { flex: 1; min-width: 0; }
+  .check-row { display: flex; align-items: center; gap: 10px; margin: 14px 0 4px; cursor: pointer; user-select: none; }
+  .check-row input { width: 20px; height: 20px; accent-color: var(--accent); margin: 0; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .mt { margin-top: 16px; }
+  .mb { margin-bottom: 12px; }
+
+  /* Stats */
+  .stat-box { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; }
+  .stat-label { font-size: 12.5px; color: var(--muted); }
+  .stat-value { font-size: 26px; font-weight: 700; margin-top: 4px; letter-spacing: -0.5px; }
+  .bar-bg { height: 7px; background: var(--card-2); border-radius: 999px; overflow: hidden; margin-top: 8px; }
+  .bar-fill { height: 100%; border-radius: 999px; transition: width .3s ease; }
+  .stat-row { padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .stat-row:last-child { border-bottom: none; }
+
+  .cat-pill {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    white-space: nowrap;
+  }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+  .center { text-align: center; }
+  .empty { text-align: center; color: var(--muted); padding: 36px 16px; font-size: 14px; }
+  .day-header { font-size: 13px; font-weight: 700; color: var(--muted); text-transform: capitalize; margin: 18px 4px 8px; }
+  .section-title { font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; margin: 20px 4px 8px; }
+  .error { color: var(--danger); font-size: 13px; margin-top: 8px; }
+  .banner { background: rgba(108,140,255,.1); border: 1px solid rgba(108,140,255,.3); border-radius: 12px; padding: 10px 12px; font-size: 13px; margin-bottom: 12px; }
+  .cat-icon { width: 36px; height: 36px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; }
+  .loading { display: flex; align-items: center; justify-content: center; min-height: 100vh; color: var(--muted); }
+</style>
+</head>
+<body>
+<div id="root"><div class="loading">Chargement…</div></div>
+
+<script type="text/babel" data-presets="react">
+const { useState, useEffect, useMemo, useRef, useCallback } = React;
+
+/* =========================================================
+   BASE DE DONNÉES (Dexie / IndexedDB)
+   ========================================================= */
+const db = new Dexie('LifeTrackerDB');
+db.version(1).stores({
+  categories: '++id, name, createdAt',
+  tasks: '++id, name, primaryCategoryId, isRecurring, scheduledAt, deletedAt',
+  taskLogs: '++id, taskId, primaryCategoryId, startedAt, deletedAt',
+});
+
+const DEFAULT_CATEGORIES = [
+  { name: 'Scolaire',          color: '#6c8cff', icon: '📚' },
+  { name: 'Activité physique', color: '#4ade80', icon: '🏃' },
+  { name: 'Tâches ménagères',  color: '#f59e0b', icon: '🧹' },
+  { name: 'Habitudes',         color: '#a78bfa', icon: '🔁' },
+  { name: 'Projet',            color: '#f472b6', icon: '🎯' },
+  { name: 'Santé',             color: '#ef4444', icon: '❤️' },
+  { name: 'Administratif',     color: '#38bdf8', icon: '📋' },
+  { name: 'Loisir',            color: '#fbbf24', icon: '🎮' },
+  { name: 'Travail',           color: '#94a3b8', icon: '💼' },
+  { name: 'Finances',          color: '#22c55e', icon: '💰' },
+  { name: 'Social / Famille',  color: '#fb7185', icon: '👨‍👩‍👧' },
+  { name: 'Alimentation',      color: '#84cc16', icon: '🍽️' },
+];
+
+// Seed au tout premier lancement (création de la base)
+db.on('populate', (tx) => {
+  const now = Date.now();
+  tx.table('categories').bulkAdd(DEFAULT_CATEGORIES.map((c, i) => ({ ...c, createdAt: now + i })));
+});
+
+/* =========================================================
+   UTILITAIRES
+   ========================================================= */
+const DAY_NAMES = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+const MONTH_NAMES = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+
+function pad(n) { return String(n).padStart(2, '0'); }
+
+function toLocalInputValue(date) {
+  const d = new Date(date);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+function fromLocalInputValue(str) {
+  if (!str) return NaN;
+  return new Date(str).getTime(); // "YYYY-MM-DDTHH:mm" est interprété en heure locale
+}
+
+function formatDuration(sec) {
+  if (sec === undefined || sec === null || sec < 60) return '< 1 min';
+  const totalMin = Math.round(sec / 60);
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  if (h === 0) return `${m} min`;
+  if (m === 0) return `${h} h`;
+  return `${h} h ${m} min`;
+}
+function formatDateFr(ts) {
+  return new Date(ts).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+}
+function formatDateLongFr(ts) {
+  return new Date(ts).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+}
+function formatTimeFr(ts) {
+  return new Date(ts).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+}
+
+function startOfDay(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
+function endOfDay(d) { const x = new Date(d); x.setHours(23, 59, 59, 999); return x; }
+function startOfWeek(d) { // semaine commençant le lundi
+  const x = startOfDay(d);
+  const diff = (x.getDay() + 6) % 7;
+  x.setDate(x.getDate() - diff);
+  return x;
+}
+function endOfWeek(d) { const x = startOfWeek(d); x.setDate(x.getDate() + 6); return endOfDay(x); }
+function startOfMonth(d) { const x = new Date(d); return new Date(x.getFullYear(), x.getMonth(), 1, 0, 0, 0, 0); }
+function endOfMonth(d) { const x = new Date(d); return new Date(x.getFullYear(), x.getMonth() + 1, 0, 23, 59, 59, 999); }
+function startOfYear(d) { return new Date(new Date(d).getFullYear(), 0, 1, 0, 0, 0, 0); }
+function endOfYear(d) { return new Date(new Date(d).getFullYear(), 11, 31, 23, 59, 59, 999); }
+
+function getPeriodRange(period, ref) {
+  const r = ref || new Date();
+  switch (period) {
+    case 'day':   return [startOfDay(r).getTime(), endOfDay(r).getTime()];
+    case 'week':  return [startOfWeek(r).getTime(), endOfWeek(r).getTime()];
+    case 'month': return [startOfMonth(r).getTime(), endOfMonth(r).getTime()];
+    case 'year':  return [startOfYear(r).getTime(), endOfYear(r).getTime()];
+    default:      return [startOfDay(r).getTime(), endOfDay(r).getTime()];
+  }
+}
+function shiftRef(period, ref, dir) {
+  const d = new Date(ref);
+  if (period === 'day') d.setDate(d.getDate() + dir);
+  if (period === 'week') d.setDate(d.getDate() + 7 * dir);
+  if (period === 'month') { d.setDate(1); d.setMonth(d.getMonth() + dir); }
+  if (period === 'year') d.setFullYear(d.getFullYear() + dir);
+  return d;
+}
+function periodLabel(period, ref) {
+  const d = new Date(ref);
+  if (period === 'day') return formatDateFr(d);
+  if (period === 'week') {
+    const s = startOfWeek(d), e = endOfWeek(d);
+    return `${s.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} – ${e.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' })}`;
+  }
+  if (period === 'month') return `${MONTH_NAMES[d.getMonth()]} ${d.getFullYear()}`;
+  return String(d.getFullYear());
+}
+
+function occursOnDay(task, date) {
+  const d = new Date(date);
+  if (!task.isRecurring) {
+    if (!task.scheduledAt) return false;
+    const s = new Date(task.scheduledAt);
+    return s.getFullYear() === d.getFullYear() && s.getMonth() === d.getMonth() && s.getDate() === d.getDate();
+  }
+  // Une tâche récurrente n'apparaît pas avant sa date de création
+  if (task.createdAt && endOfDay(d).getTime() < startOfDay(task.createdAt).getTime()) return false;
+  switch (task.recurrenceType) {
+    case 'daily':   return true;
+    case 'weekly':  return d.getDay() === Number(task.recurrenceValue);
+    case 'monthly': return d.getDate() === Number(task.recurrenceValue);
+    case 'yearly': {
+      if (d.getMonth() + 1 !== Number(task.recurrenceValue)) return false;
+      // recurrenceDay : jour du mois (évite que la tâche apparaisse tout le mois)
+      return task.recurrenceDay ? d.getDate() === Number(task.recurrenceDay) : d.getDate() === 1;
+    }
+    default: return false;
+  }
+}
+
+function recurrenceLabel(task) {
+  if (!task.isRecurring) {
+    return task.scheduledAt ? `Le ${formatDateFr(task.scheduledAt)}` : 'Ponctuelle';
+  }
+  const v = Number(task.recurrenceValue);
+  switch (task.recurrenceType) {
+    case 'daily':   return 'Tous les jours';
+    case 'weekly':  return `Chaque ${DAY_NAMES[v] || '?'}`;
+    case 'monthly': return `Le ${v === 1 ? '1er' : v} de chaque mois`;
+    case 'yearly':  return `Chaque année le ${task.recurrenceDay ? (Number(task.recurrenceDay) === 1 ? '1er' : task.recurrenceDay) : '1er'} ${MONTH_NAMES[v - 1] || '?'}`;
+    default:        return 'Récurrente';
+  }
+}
+
+function taskTimeOnDay(task, date) {
+  // Renvoie le timestamp de l'échéance de la tâche pour ce jour (ou null)
+  if (!task.isRecurring) return task.scheduledAt || null;
+  if (!task.reminderTime) return null;
+  const [h, m] = task.reminderTime.split(':').map(Number);
+  const d = new Date(date); d.setHours(h, m, 0, 0);
+  return d.getTime();
+}
+
+function offsetLabel(min) {
+  if (!min) return 'à l\'heure';
+  if (min < 60) return `${min} min avant`;
+  if (min % 60 === 0) return `${min / 60} h avant`;
+  return `${Math.floor(min / 60)} h ${min % 60} min avant`;
+}
+
+function hexToRgba(hex, a) {
+  const h = (hex || '#888888').replace('#', '');
+  const full = h.length === 3 ? h.split('').map((c) => c + c).join('') : h;
+  const n = parseInt(full, 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
+}
+
+function downloadFile(filename, content, mime) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+/* ---------- Export .ics (Calendrier iOS) ---------- */
+function icsEscape(s) { return String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n'); }
+function icsDate(ts) {
+  const d = new Date(ts);
+  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`;
+}
+function icsDateUTC(ts) {
+  const d = new Date(ts);
+  return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}Z`;
+}
+const ICS_DAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+
+function firstOccurrence(task) {
+  // Calcule la première occurrence à partir d'aujourd'hui pour une tâche récurrente
+  const d = startOfDay(new Date());
+  for (let i = 0; i < 400; i++) {
+    if (occursOnDay(task, d)) {
+      const [h, m] = (task.reminderTime || '09:00').split(':').map(Number);
+      d.setHours(h, m, 0, 0);
+      return d.getTime();
+    }
+    d.setDate(d.getDate() + 1);
+  }
+  return null;
+}
+
+function buildICS(tasks) {
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Life Tracker//FR', 'CALSCALE:GREGORIAN'];
+  const stamp = icsDateUTC(Date.now());
+  tasks.forEach((t) => {
+    let start, rrule = null;
+    if (t.isRecurring) {
+      if (!t.reminderTime) return;
+      start = firstOccurrence(t);
+      if (!start) return;
+      const v = Number(t.recurrenceValue);
+      if (t.recurrenceType === 'daily') rrule = 'FREQ=DAILY';
+      if (t.recurrenceType === 'weekly') rrule = `FREQ=WEEKLY;BYDAY=${ICS_DAYS[v]}`;
+      if (t.recurrenceType === 'monthly') rrule = `FREQ=MONTHLY;BYMONTHDAY=${v}`;
+      if (t.recurrenceType === 'yearly') rrule = `FREQ=YEARLY;BYMONTH=${v};BYMONTHDAY=${t.recurrenceDay || 1}`;
+    } else {
+      if (!t.scheduledAt) return;
+      start = t.scheduledAt;
+    }
+    const durMin = t.estimatedDurationMin || 5;
+    lines.push('BEGIN:VEVENT');
+    lines.push(`UID:lifetracker-task-${t.id}@local`);
+    lines.push(`DTSTAMP:${stamp}`);
+    lines.push(`DTSTART:${icsDate(start)}`);
+    lines.push(`DTEND:${icsDate(start + durMin * 60000)}`);
+    lines.push(`SUMMARY:${icsEscape(t.name)}`);
+    if (t.description) lines.push(`DESCRIPTION:${icsEscape(t.description)}`);
+    if (rrule) lines.push(`RRULE:${rrule}`);
+    lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsEscape(t.name)}`, `TRIGGER:-PT${Number(t.reminderOffsetMin) || 0}M`, 'END:VALARM');
+    lines.push('END:VEVENT');
+  });
+  lines.push('END:VCALENDAR');
+  return lines.join('\r\n');
+}
+
+/* =========================================================
+   HOOK useLiveQuery MAISON (polling 400 ms)
+   ========================================================= */
+function useLiveQuery(queryFn, deps = [], defaultValue = undefined) {
+  const [value, setValue] = useState(defaultValue);
+  const lastJson = useRef(null);
+  const fnRef = useRef(queryFn);
+  fnRef.current = queryFn;
+
+  useEffect(() => {
+    let alive = true;
+    lastJson.current = null;
+    const run = async () => {
+      try {
+        const res = await fnRef.current();
+        if (!alive) return;
+        const json = JSON.stringify(res);
+        if (json !== lastJson.current) {
+          lastJson.current = json;
+          setValue(res);
+        }
+      } catch (e) { console.error('useLiveQuery', e); }
+    };
+    run();
+    const id = setInterval(run, 400);
+    return () => { alive = false; clearInterval(id); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+
+  return value;
+}
+
+/* =========================================================
+   COMPOSANTS COMMUNS
+   ========================================================= */
+function Modal({ title, onClose, children }) {
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = prev; };
+  }, [onClose]);
+
+  return (
+    <div className="modal-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modal" role="dialog" aria-modal="true">
+        <div className="modal-header">
+          <h2 className="modal-title">{title}</h2>
+          <button className="modal-close" onClick={onClose} aria-label="Fermer">×</button>
+        </div>
+        <div className="modal-body">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+function CatPill({ cat }) {
+  if (!cat) return <span className="cat-pill" style={{ background: 'rgba(138,138,150,.15)', color: '#8a8a96' }}>Sans catégorie</span>;
+  return (
+    <span className="cat-pill" style={{ background: hexToRgba(cat.color, 0.15), color: cat.color }}>
+      <span>{cat.icon}</span>{cat.name}
+    </span>
+  );
+}
+
+function CategoryPicker({ categories, primaryId, setPrimaryId, selectedIds, setSelectedIds }) {
+  const toggle = (id) => {
+    if (id === primaryId) return; // la principale est toujours incluse
+    setSelectedIds(selectedIds.includes(id) ? selectedIds.filter((x) => x !== id) : [...selectedIds, id]);
+  };
+  return (
+    <>
+      <label className="label">Catégorie principale (compte pour le temps)</label>
+      <select className="select" value={primaryId || ''} onChange={(e) => setPrimaryId(Number(e.target.value))}>
+        {categories.map((c) => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
+      </select>
+      <label className="label">Catégories associées</label>
+      <div className="chips">
+        {categories.map((c) => {
+          const isPrimary = c.id === primaryId;
+          const active = isPrimary || selectedIds.includes(c.id);
+          return (
+            <button type="button" key={c.id}
+              className={`chip ${active ? 'active' : ''} ${isPrimary ? 'locked' : ''}`}
+              style={active ? { background: hexToRgba(c.color, 0.22), borderColor: c.color, color: c.color } : undefined}
+              onClick={() => toggle(c.id)}>
+              {c.icon} {c.name}{isPrimary ? ' ★' : ''}
+            </button>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+function DurationFields({ lessThanMin, setLessThanMin, duration, setDuration, label = 'Durée estimée (minutes)' }) {
+  return (
+    <>
+      <label className="check-row">
+        <input type="checkbox" checked={lessThanMin} onChange={(e) => setLessThanMin(e.target.checked)} />
+        <span>Moins d'une minute</span>
+      </label>
+      {!lessThanMin && (
+        <>
+          <label className="label">{label}</label>
+          <input className="input" type="number" inputMode="numeric" min="1" step="1" value={duration}
+            onChange={(e) => setDuration(e.target.value)} placeholder="ex : 30" />
+        </>
+      )}
+    </>
+  );
+}
+
+/* =========================================================
+   APP
+   ========================================================= */
+const TABS = [
+  { key: 'tasks', label: 'Tâches', icon: '✅' },
+  { key: 'history', label: 'Historique', icon: '🕘' },
+  { key: 'stats', label: 'Stats', icon: '📊' },
+  { key: 'categories', label: 'Catégories', icon: '🏷️' },
+];
+
+function App() {
+  const [tab, setTab] = useState('tasks');
+  const categories = useLiveQuery(() => db.categories.orderBy('createdAt').toArray(), [], null);
+  const catMap = useMemo(() => {
+    const m = {};
+    (categories || []).forEach((c) => { m[c.id] = c; });
+    return m;
+  }, [categories]);
+
+  useReminders();
+
+  if (!categories) return <div className="loading">Chargement…</div>;
+
+  return (
+    <div className="app">
+      <main className="main">
+        <div className="container">
+          {tab === 'tasks' && <TasksPage categories={categories} catMap={catMap} />}
+          {tab === 'history' && <HistoryPage catMap={catMap} />}
+          {tab === 'stats' && <StatsPage catMap={catMap} />}
+          {tab === 'categories' && <CategoriesPage categories={categories} />}
+        </div>
+      </main>
+      <nav className="nav">
+        {TABS.map((t) => (
+          <button key={t.key} className={`nav-item ${tab === t.key ? 'active' : ''}`} onClick={() => setTab(t.key)}>
+            <span className="nav-icon">{t.icon}</span>
+            <span>{t.label}</span>
+          </button>
+        ))}
+      </nav>
+    </div>
+  );
+}
+
+/* ---------- Rappels (notifications locales, best effort) ---------- */
+function useReminders() {
+  useEffect(() => {
+    if (!('Notification' in window)) return;
+    const check = async () => {
+      if (Notification.permission !== 'granted') return;
+      const now = Date.now();
+      const today = new Date();
+      const [dayStart, dayEnd] = getPeriodRange('day', today);
+      const tasks = (await db.tasks.toArray()).filter((t) => !t.deletedAt);
+      const logs = (await db.taskLogs.where('startedAt').between(dayStart, dayEnd, true, true).toArray()).filter((l) => !l.deletedAt);
+      const doneIds = new Set(logs.map((l) => l.taskId));
+      for (const t of tasks) {
+        if (!occursOnDay(t, today) || doneIds.has(t.id)) continue;
+        const due = taskTimeOnDay(t, today);
+        if (!due) continue;
+        const at = due - (Number(t.reminderOffsetMin) || 0) * 60000;
+        const key = `lt-notified-${t.id}-${startOfDay(today).getTime()}`;
+        if (now >= at && now < at + 10 * 60000 && !localStorage.getItem(key)) {
+          localStorage.setItem(key, '1');
+          try {
+            new Notification('⏰ ' + t.name, { body: `Prévu à ${formatTimeFr(due)}`, tag: key });
+          } catch (e) { console.warn('Notification impossible', e); }
+        }
+      }
+    };
+    check();
+    const id = setInterval(check, 30000);
+    return () => clearInterval(id);
+  }, []);
+}
+
+/* =========================================================
+   PAGE CATÉGORIES
+   ========================================================= */
+function CategoriesPage({ categories }) {
+  const [name, setName] = useState('');
+  const [icon, setIcon] = useState('⭐');
+  const [color, setColor] = useState('#6c8cff');
+  const [error, setError] = useState('');
+  const fileRef = useRef(null);
+
+  const add = async (e) => {
+    e.preventDefault();
+    const n = name.trim();
+    if (!n) { setError('Le nom est requis.'); return; }
+    if (categories.some((c) => c.name.toLowerCase() === n.toLowerCase())) { setError('Cette catégorie existe déjà.'); return; }
+    await db.categories.add({ name: n, icon: Array.from(icon.trim()).slice(0, 2).join('') || '⭐', color, createdAt: Date.now() });
+    setName(''); setIcon('⭐'); setError('');
+  };
+
+  const remove = async (cat) => {
+    const used = await db.tasks.where('primaryCategoryId').equals(cat.id).filter((t) => !t.deletedAt).count();
+    const msg = used > 0
+      ? `« ${cat.name} » est la catégorie principale de ${used} tâche(s). Elles apparaîtront « Sans catégorie ». Supprimer quand même ?`
+      : `Supprimer la catégorie « ${cat.name} » ?`;
+    if (!confirm(msg)) return;
+    await db.categories.delete(cat.id);
+  };
+
+  const exportJSON = async () => {
+    const data = {
+      app: 'LifeTracker', version: 1, exportedAt: new Date().toISOString(),
+      categories: await db.categories.toArray(),
+      tasks: await db.tasks.toArray(),
+      taskLogs: await db.taskLogs.toArray(),
+    };
+    downloadFile(`life-tracker-${toLocalInputValue(new Date()).slice(0, 10)}.json`, JSON.stringify(data, null, 2), 'application/json');
+  };
+
+  const importJSON = async (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      if (!data || !Array.isArray(data.categories) || !Array.isArray(data.tasks) || !Array.isArray(data.taskLogs)) throw new Error('Format invalide');
+      if (!confirm('Importer ce fichier ? Toutes les données actuelles seront REMPLACÉES.')) return;
+      await db.transaction('rw', db.categories, db.tasks, db.taskLogs, async () => {
+        await db.categories.clear(); await db.tasks.clear(); await db.taskLogs.clear();
+        await db.categories.bulkAdd(data.categories);
+        await db.tasks.bulkAdd(data.tasks);
+        await db.taskLogs.bulkAdd(data.taskLogs);
+      });
+      alert('Import terminé ✅');
+    } catch (err) {
+      alert('Import impossible : ' + err.message);
+    }
+  };
+
+  return (
+    <>
+      <h1 className="page-title">Catégories</h1>
+
+      <form className="card" onSubmit={add}>
+        <div className="card-title">Nouvelle catégorie</div>
+        <label className="label">Nom</label>
+        <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="ex : Lecture" />
+        <div className="grid-2">
+          <div>
+            <label className="label">Icône (emoji)</label>
+            <input className="input center" value={icon} onChange={(e) => setIcon(Array.from(e.target.value).slice(-2).join(''))} />
+          </div>
+          <div>
+            <label className="label">Couleur</label>
+            <input className="input" type="color" value={color} onChange={(e) => setColor(e.target.value)} />
+          </div>
+        </div>
+        {error && <div className="error">{error}</div>}
+        <button className="btn btn-primary btn-block mt" type="submit">Ajouter</button>
+      </form>
+
+      <div className="section-title">{categories.length} catégorie(s)</div>
+      {categories.length === 0 && <div className="empty">Aucune catégorie.</div>}
+      {categories.map((c) => (
+        <div key={c.id} className="card row">
+          <div className="cat-icon" style={{ background: hexToRgba(c.color, 0.18) }}>{c.icon}</div>
+          <div className="grow" style={{ fontWeight: 600 }}>{c.name}</div>
+          <span style={{ width: 14, height: 14, borderRadius: '50%', background: c.color, flexShrink: 0 }} />
+          <button className="btn btn-danger btn-sm" onClick={() => remove(c)}>Suppr</button>
+        </div>
+      ))}
+
+      <div className="section-title">Sauvegarde des données</div>
+      <div className="card">
+        <p className="muted small" style={{ marginTop: 0 }}>
+          Les données sont stockées uniquement sur cet appareil. Exporte régulièrement une sauvegarde (Safari peut effacer les données d'un site peu utilisé).
+        </p>
+        <div className="grid-2">
+          <button className="btn btn-secondary" onClick={exportJSON}>⬇️ Exporter</button>
+          <button className="btn btn-secondary" onClick={() => fileRef.current && fileRef.current.click()}>⬆️ Importer</button>
+        </div>
+        <input ref={fileRef} type="file" accept="application/json,.json" style={{ display: 'none' }} onChange={importJSON} />
+      </div>
+    </>
+  );
+}
+
+/* =========================================================
+   MODALE : CRÉER / MODIFIER UNE TÂCHE
+   ========================================================= */
+function TaskFormModal({ task, categories, onClose }) {
+  const editing = !!(task && task.id);
+  const defaultCat = categories[0] ? categories[0].id : 0;
+
+  const [name, setName] = useState(task ? task.name : '');
+  const [description, setDescription] = useState(task ? task.description || '' : '');
+  const [primaryId, setPrimaryId] = useState(task ? task.primaryCategoryId : defaultCat);
+  const [selectedIds, setSelectedIds] = useState(task ? (task.categoryIds || []).filter((id) => id !== task.primaryCategoryId) : []);
+  const [lessThanMin, setLessThanMin] = useState(task ? task.estimatedDurationMin === undefined || task.estimatedDurationMin === null : false);
+  const [duration, setDuration] = useState(task && task.estimatedDurationMin ? String(task.estimatedDurationMin) : '15');
+  const [isRecurring, setIsRecurring] = useState(task ? !!task.isRecurring : false);
+  const [recurrenceType, setRecurrenceType] = useState(task && task.recurrenceType ? task.recurrenceType : 'daily');
+  const today = new Date();
+  const [weekDay, setWeekDay] = useState(task && task.recurrenceType === 'weekly' ? Number(task.recurrenceValue) : today.getDay());
+  const [monthDay, setMonthDay] = useState(task && task.recurrenceType === 'monthly' ? Number(task.recurrenceValue) : today.getDate());
+  const [yearMonth, setYearMonth] = useState(task && task.recurrenceType === 'yearly' ? Number(task.recurrenceValue) : today.getMonth() + 1);
+  const [yearDay, setYearDay] = useState(task && task.recurrenceType === 'yearly' ? Number(task.recurrenceDay || 1) : today.getDate());
+  const [reminderTime, setReminderTime] = useState(task && task.reminderTime ? task.reminderTime : '');
+  const [reminderOffset, setReminderOffset] = useState(task && task.reminderOffsetMin !== undefined ? String(task.reminderOffsetMin) : '0');
+  const [scheduledAt, setScheduledAt] = useState(() => {
+    if (task && task.scheduledAt) return toLocalInputValue(task.scheduledAt);
+    const d = new Date(); d.setMinutes(0, 0, 0); d.setHours(d.getHours() + 1);
+    return toLocalInputValue(d);
+  });
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    // si la catégorie principale n'existe plus (supprimée), on prend la première
+    if (!categories.some((c) => c.id === primaryId) && categories[0]) setPrimaryId(categories[0].id);
+  }, [categories]);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    const n = name.trim();
+    if (!n) { setError('Le nom est requis.'); return; }
+    if (!categories.length) { setError('Crée d\'abord une catégorie.'); return; }
+    let est;
+    if (!lessThanMin) {
+      est = parseInt(duration, 10);
+      if (!est || est < 1) { setError('Durée estimée invalide (≥ 1 minute).'); return; }
+    }
+    let sched;
+    if (!isRecurring) {
+      sched = fromLocalInputValue(scheduledAt);
+      if (isNaN(sched)) { setError('Date et heure invalides.'); return; }
+    }
+    let recurrenceValue, recurrenceDay;
+    if (isRecurring) {
+      if (recurrenceType === 'weekly') recurrenceValue = Number(weekDay);
+      if (recurrenceType === 'monthly') recurrenceValue = Math.min(31, Math.max(1, Number(monthDay)));
+      if (recurrenceType === 'yearly') { recurrenceValue = Number(yearMonth); recurrenceDay = Math.min(31, Math.max(1, Number(yearDay))); }
+    }
+
+    const data = {
+      name: n,
+      description: description.trim() || undefined,
+      primaryCategoryId: primaryId,
+      categoryIds: Array.from(new Set([primaryId, ...selectedIds])),
+      estimatedDurationMin: est,
+      isRecurring,
+      recurrenceType: isRecurring ? recurrenceType : undefined,
+      recurrenceValue,
+      recurrenceDay,
+      reminderTime: isRecurring ? (reminderTime || undefined) : undefined,
+      reminderOffsetMin: Number(reminderOffset) || 0,
+      scheduledAt: sched,
+    };
+
+    if (editing) {
+      await db.tasks.put({ ...task, ...data, id: task.id });
+    } else {
+      await db.tasks.add({ ...data, createdAt: Date.now() });
+    }
+    onClose();
+  };
+
+  return (
+    <Modal title={editing ? 'Modifier la tâche' : 'Nouvelle tâche'} onClose={onClose}>
+      <form onSubmit={submit}>
+        <label className="label">Nom *</label>
+        <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="ex : Faire du sport" autoFocus />
+
+        <label className="label">Description</label>
+        <textarea className="input" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optionnel" />
+
+        <CategoryPicker categories={categories} primaryId={primaryId} setPrimaryId={setPrimaryId}
+          selectedIds={selectedIds} setSelectedIds={setSelectedIds} />
+
+        <DurationFields lessThanMin={lessThanMin} setLessThanMin={setLessThanMin} duration={duration} setDuration={setDuration} />
+
+        <label className="check-row">
+          <input type="checkbox" checked={isRecurring} onChange={(e) => setIsRecurring(e.target.checked)} />
+          <span>Tâche récurrente</span>
+        </label>
+
+        {isRecurring ? (
+          <>
+            <label className="label">Fréquence</label>
+            <select className="select" value={recurrenceType} onChange={(e) => setRecurrenceType(e.target.value)}>
+              <option value="daily">Tous les jours</option>
+              <option value="weekly">Chaque semaine</option>
+              <option value="monthly">Chaque mois</option>
+              <option value="yearly">Chaque année</option>
+            </select>
+
+            {recurrenceType === 'weekly' && (
+              <>
+                <label className="label">Jour</label>
+                <select className="select" value={weekDay} onChange={(e) => setWeekDay(Number(e.target.value))}>
+                  {[1, 2, 3, 4, 5, 6, 0].map((d) => <option key={d} value={d}>{DAY_NAMES[d][0].toUpperCase() + DAY_NAMES[d].slice(1)}</option>)}
+                </select>
+              </>
+            )}
+            {recurrenceType === 'monthly' && (
+              <>
+                <label className="label">Jour du mois</label>
+                <select className="select" value={monthDay} onChange={(e) => setMonthDay(Number(e.target.value))}>
+                  {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => <option key={d} value={d}>{d}</option>)}
+                </select>
+                {monthDay > 28 && <div className="muted small" style={{ marginTop: 6 }}>Les mois sans le {monthDay}, la tâche n'apparaîtra pas.</div>}
+              </>
+            )}
+            {recurrenceType === 'yearly' && (
+              <div className="grid-2">
+                <div>
+                  <label className="label">Jour</label>
+                  <select className="select" value={yearDay} onChange={(e) => setYearDay(Number(e.target.value))}>
+                    {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => <option key={d} value={d}>{d}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="label">Mois</label>
+                  <select className="select" value={yearMonth} onChange={(e) => setYearMonth(Number(e.target.value))}>
+                    {MONTH_NAMES.map((m, i) => <option key={i} value={i + 1}>{m}</option>)}
+                  </select>
+                </div>
+              </div>
+            )}
+
+            <div className="grid-2">
+              <div>
+                <label className="label">Heure</label>
+                <input className="input" type="time" value={reminderTime} onChange={(e) => setReminderTime(e.target.value)} />
+              </div>
+              <div>
+                <label className="label">Rappel</label>
+                <select className="select" value={reminderOffset} onChange={(e) => setReminderOffset(e.target.value)} disabled={!reminderTime}>
+                  {[0, 5, 10, 15, 30, 60, 120, 1440].map((m) => <option key={m} value={m}>{m === 1440 ? '1 jour avant' : offsetLabel(m)}</option>)}
+                </select>
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="grid-2">
+              <div>
+                <label className="label">Date et heure</label>
+                <input className="input" type="datetime-local" value={scheduledAt} onChange={(e) => setScheduledAt(e.target.value)} />
+              </div>
+              <div>
+                <label className="label">Rappel</label>
+                <select className="select" value={reminderOffset} onChange={(e) => setReminderOffset(e.target.value)}>
+                  {[0, 5, 10, 15, 30, 60, 120, 1440].map((m) => <option key={m} value={m}>{m === 1440 ? '1 jour avant' : offsetLabel(m)}</option>)}
+                </select>
+              </div>
+            </div>
+          </>
+        )}
+
+        {error && <div className="error">{error}</div>}
+        <button className="btn btn-primary btn-block mt" type="submit">{editing ? 'Enregistrer' : 'Créer la tâche'}</button>
+      </form>
+    </Modal>
+  );
+}
+
+/* =========================================================
+   MODALE : AJOUT À LA VOLÉE (+ Fait) / BACKDATING
+   ========================================================= */
+function QuickAddModal({ categories, onClose }) {
+  const [name, setName] = useState('');
+  const [primaryId, setPrimaryId] = useState(categories[0] ? categories[0].id : 0);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [lessThanMin, setLessThanMin] = useState(false);
+  const [duration, setDuration] = useState('15');
+  const [when, setWhen] = useState(toLocalInputValue(new Date()));
+  const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+
+  const submit = async (e) => {
+    e.preventDefault();
+    const n = name.trim();
+    if (!n) { setError('Le nom est requis.'); return; }
+    if (!categories.length) { setError('Crée d\'abord une catégorie.'); return; }
+    const startedAt = fromLocalInputValue(when);
+    if (isNaN(startedAt)) { setError('Date invalide.'); return; }
+    let durationSec;
+    if (!lessThanMin) {
+      const m = parseInt(duration, 10);
+      if (!m || m < 1) { setError('Durée invalide (≥ 1 minute).'); return; }
+      durationSec = m * 60;
+    }
+    await db.taskLogs.add({
+      taskId: 0,
+      taskName: n,
+      primaryCategoryId: primaryId,
+      categoryIds: Array.from(new Set([primaryId, ...selectedIds])),
+      startedAt,
+      endedAt: durationSec ? startedAt + durationSec * 1000 : undefined,
+      durationSec,
+      note: note.trim() || undefined,
+      createdAt: Date.now(),
+    });
+    onClose();
+  };
+
+  return (
+    <Modal title="J'ai fait…" onClose={onClose}>
+      <form onSubmit={submit}>
+        <label className="label">Nom de la tâche *</label>
+        <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="ex : Rangé le bureau" autoFocus />
+
+        <CategoryPicker categories={categories} primaryId={primaryId} setPrimaryId={setPrimaryId}
+          selectedIds={selectedIds} setSelectedIds={setSelectedIds} />
+
+        <DurationFields lessThanMin={lessThanMin} setLessThanMin={setLessThanMin} duration={duration} setDuration={setDuration} label="Durée (minutes)" />
+
+        <label className="label">Quand ?</label>
+        <input className="input" type="datetime-local" value={when} max={toLocalInputValue(new Date(Date.now() + 86400000))} onChange={(e) => setWhen(e.target.value)} />
+
+        <label className="label">Note</label>
+        <textarea className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optionnel" />
+
+        {error && <div className="error">{error}</div>}
+        <button className="btn btn-primary btn-block mt" type="submit">Enregistrer</button>
+      </form>
+    </Modal>
+  );
+}
+
+/* =========================================================
+   MODALE : VALIDATION PRÉCISE (début / fin)
+   ========================================================= */
+function PreciseLogModal({ task, onClose }) {
+  const now = new Date();
+  const est = task.estimatedDurationMin || 0;
+  const [start, setStart] = useState(toLocalInputValue(new Date(now.getTime() - est * 60000)));
+  const [end, setEnd] = useState(toLocalInputValue(now));
+  const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+
+  const s = fromLocalInputValue(start), en = fromLocalInputValue(end);
+  const preview = !isNaN(s) && !isNaN(en) && en >= s ? formatDuration((en - s) / 1000) : '—';
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (isNaN(s) || isNaN(en)) { setError('Dates invalides.'); return; }
+    if (en < s) { setError('La fin doit être après le début.'); return; }
+    const sec = Math.round((en - s) / 1000);
+    await db.taskLogs.add({
+      taskId: task.id,
+      taskName: task.name,
+      primaryCategoryId: task.primaryCategoryId,
+      categoryIds: task.categoryIds || [task.primaryCategoryId],
+      startedAt: s,
+      endedAt: en,
+      durationSec: sec >= 60 ? sec : undefined,
+      note: note.trim() || undefined,
+      createdAt: Date.now(),
+    });
+    onClose();
+  };
+
+  return (
+    <Modal title={`Valider : ${task.name}`} onClose={onClose}>
+      <form onSubmit={submit}>
+        <label className="label">Début</label>
+        <input className="input" type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} />
+        <label className="label">Fin</label>
+        <input className="input" type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} />
+        <div className="muted small" style={{ marginTop: 8 }}>Durée : <strong style={{ color: 'var(--text)' }}>{preview}</strong></div>
+        <label className="label">Note</label>
+        <textarea className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optionnel" />
+        {error && <div className="error">{error}</div>}
+        <button className="btn btn-primary btn-block mt" type="submit">Valider</button>
+      </form>
+    </Modal>
+  );
+}
+
+/* =========================================================
+   PAGE TÂCHES
+   ========================================================= */
+function TasksPage({ categories, catMap }) {
+  const [filter, setFilter] = useState('today');
+  const [modal, setModal] = useState(null); // { type: 'form'|'quick'|'precise', task? }
+  const [notifPerm, setNotifPerm] = useState(('Notification' in window) ? Notification.permission : 'unsupported');
+
+  const todayKey = startOfDay(new Date()).getTime(); // relance la requête au changement de jour
+  const data = useLiveQuery(async () => {
+    const [ds, de] = getPeriodRange('day', new Date());
+    const tasks = (await db.tasks.toArray()).filter((t) => !t.deletedAt);
+    const logs = (await db.taskLogs.where('startedAt').between(ds, de, true, true).toArray()).filter((l) => !l.deletedAt);
+    return { tasks, logs };
+  }, [todayKey], null);
+
+  if (!data) return null;
+  const { tasks, logs } = data;
+  const today = new Date();
+
+  const logsByTask = {};
+  logs.forEach((l) => { if (l.taskId) (logsByTask[l.taskId] = logsByTask[l.taskId] || []).push(l); });
+
+  const sortKey = (t) => {
+    const time = taskTimeOnDay(t, today);
+    if (t.isRecurring) return t.reminderTime ? Number(t.reminderTime.replace(':', '')) : 9999;
+    return time ? new Date(time).getHours() * 100 + new Date(time).getMinutes() : 9999;
+  };
+
+  let list;
+  if (filter === 'today') {
+    list = tasks.filter((t) => occursOnDay(t, today));
+    list.sort((a, b) => {
+      const da = logsByTask[a.id] ? 1 : 0, dbb = logsByTask[b.id] ? 1 : 0;
+      if (da !== dbb) return da - dbb;
+      return sortKey(a) - sortKey(b);
+    });
+  } else {
+    list = [...tasks].sort((a, b) => {
+      if (a.isRecurring !== b.isRecurring) return a.isRecurring ? -1 : 1;
+      if (!a.isRecurring) return (a.scheduledAt || 0) - (b.scheduledAt || 0);
+      return a.name.localeCompare(b.name, 'fr');
+    });
+  }
+
+  const quickValidate = async (task) => {
+    const existing = logsByTask[task.id];
+    if (existing && existing.length) {
+      // Re-taper = annuler la validation du jour
+      if (!confirm(`Annuler la validation de « ${task.name} » aujourd'hui ?`)) return;
+      const now = Date.now();
+      await Promise.all(existing.map((l) => db.taskLogs.update(l.id, { deletedAt: now })));
+      return;
+    }
+    const now = Date.now();
+    const durationSec = task.estimatedDurationMin ? task.estimatedDurationMin * 60 : undefined;
+    await db.taskLogs.add({
+      taskId: task.id,
+      taskName: task.name,
+      primaryCategoryId: task.primaryCategoryId,
+      categoryIds: task.categoryIds || [task.primaryCategoryId],
+      startedAt: now,
+      endedAt: durationSec ? now + durationSec * 1000 : undefined,
+      durationSec,
+      createdAt: now,
+    });
+  };
+
+  const removeTask = async (task) => {
+    if (!confirm(`Supprimer « ${task.name} » ? (l'historique est conservé)`)) return;
+    await db.tasks.update(task.id, { deletedAt: Date.now() });
+  };
+
+  const askNotif = async () => {
+    try {
+      const p = await Notification.requestPermission();
+      setNotifPerm(p);
+    } catch (e) { setNotifPerm('denied'); }
+  };
+
+  const exportIcs = () => {
+    const ics = buildICS(tasks);
+    downloadFile('life-tracker-rappels.ics', ics, 'text/calendar');
+  };
+
+  const doneCount = filter === 'today' ? list.filter((t) => logsByTask[t.id]).length : 0;
+
+  return (
+    <>
+      <div className="row space-between" style={{ alignItems: 'flex-end' }}>
+        <div>
+          <h1 className="page-title" style={{ marginBottom: 2 }}>Tâches</h1>
+          <div className="muted small" style={{ marginBottom: 14, textTransform: 'capitalize' }}>{formatDateLongFr(today)}</div>
+        </div>
+      </div>
+
+      <div className="grid-2 mb">
+        <button className="btn btn-primary" onClick={() => setModal({ type: 'form' })}>+ Tâche</button>
+        <button className="btn btn-secondary" onClick={() => setModal({ type: 'quick' })}>+ Fait</button>
+      </div>
+
+      {notifPerm === 'default' && (
+        <div className="banner row space-between">
+          <span>Activer les rappels (fonctionne surtout quand l'app est ouverte).</span>
+          <button className="btn btn-sm btn-primary" onClick={askNotif}>Activer</button>
+        </div>
+      )}
+
+      <div className="tabs">
+        <button className={`tab ${filter === 'today' ? 'active' : ''}`} onClick={() => setFilter('today')}>Aujourd'hui</button>
+        <button className={`tab ${filter === 'all' ? 'active' : ''}`} onClick={() => setFilter('all')}>Toutes ({tasks.length})</button>
+      </div>
+
+      {filter === 'today' && list.length > 0 && (
+        <div className="mb">
+          <div className="row space-between small muted"><span>Progression</span><span>{doneCount} / {list.length}</span></div>
+          <div className="bar-bg"><div className="bar-fill" style={{ width: `${(doneCount / list.length) * 100}%`, background: 'var(--success)' }} /></div>
+        </div>
+      )}
+
+      {list.length === 0 && (
+        <div className="empty">
+          {filter === 'today' ? 'Rien de prévu aujourd\'hui 🎉' : 'Aucune tâche. Crée-en une avec « + Tâche ».'}
+        </div>
+      )}
+
+      {list.map((t) => {
+        const done = filter === 'today' && !!logsByTask[t.id];
+        const time = t.isRecurring ? t.reminderTime : (t.scheduledAt ? formatTimeFr(t.scheduledAt) : null);
+        const overdue = !t.isRecurring && t.scheduledAt && t.scheduledAt < startOfDay(today).getTime();
+        return (
+          <div key={t.id} className={`task ${done ? 'done' : ''}`}>
+            {filter === 'today' ? (
+              <button className={`task-check ${done ? 'checked' : ''}`} onClick={() => quickValidate(t)} aria-label="Valider">{done ? '✓' : ''}</button>
+            ) : (
+              <button className="task-check" onClick={() => quickValidate(t)} aria-label="Valider maintenant" title="Valider maintenant" />
+            )}
+            <div className="task-body">
+              <div className="task-name">{t.name}</div>
+              {t.description && <div className="task-desc">{t.description}</div>}
+              <div className="task-meta">
+                <CatPill cat={catMap[t.primaryCategoryId]} />
+                {(t.categoryIds || []).filter((id) => id !== t.primaryCategoryId && catMap[id]).map((id) => (
+                  <span key={id} title={catMap[id].name}>{catMap[id].icon}</span>
+                ))}
+                <span>{t.isRecurring ? '🔁 ' : '📅 '}{recurrenceLabel(t)}</span>
+                {time && <span>🕐 {time}{(time && (t.reminderOffsetMin || t.reminderOffsetMin === 0)) ? ` · 🔔 ${offsetLabel(Number(t.reminderOffsetMin))}` : ''}</span>}
+                <span>⏱ {t.estimatedDurationMin ? formatDuration(t.estimatedDurationMin * 60) : '< 1 min'}</span>
+                {overdue && filter === 'all' && <span style={{ color: 'var(--danger)' }}>Passée</span>}
+              </div>
+              <div className="task-actions">
+                {!done && <button className="btn btn-ghost btn-sm" onClick={() => setModal({ type: 'precise', task: t })}>⏱ Début/fin</button>}
+                <button className="btn btn-secondary btn-sm" onClick={() => setModal({ type: 'form', task: t })}>Modifier</button>
+                <button className="btn btn-danger btn-sm" onClick={() => removeTask(t)}>Suppr</button>
+              </div>
+            </div>
+          </div>
+        );
+      })}
+
+      {tasks.length > 0 && (
+        <button className="btn btn-ghost btn-block mt small" onClick={exportIcs}>📆 Exporter les rappels vers Calendrier (.ics)</button>
+      )}
+
+      {modal && modal.type === 'form' && <TaskFormModal task={modal.task} categories={categories} onClose={() => setModal(null)} />}
+      {modal && modal.type === 'quick' && <QuickAddModal categories={categories} onClose={() => setModal(null)} />}
+      {modal && modal.type === 'precise' && <PreciseLogModal task={modal.task} onClose={() => setModal(null)} />}
+    </>
+  );
+}
+
+/* =========================================================
+   PAGE HISTORIQUE
+   ========================================================= */
+function HistoryPage({ catMap }) {
+  const [search, setSearch] = useState('');
+  const [limitDays, setLimitDays] = useState(30);
+
+  const logs = useLiveQuery(
+    () => db.taskLogs.orderBy('startedAt').reverse().filter((l) => !l.deletedAt).toArray(),
+    [], null
+  );
+  if (!logs) return null;
+
+  const q = search.trim().toLowerCase();
+  const filtered = q ? logs.filter((l) => (l.taskName || '').toLowerCase().includes(q) || (l.note || '').toLowerCase().includes(q)) : logs;
+
+  const groups = [];
+  const index = {};
+  filtered.forEach((l) => {
+    const key = startOfDay(l.startedAt).getTime();
+    if (!(key in index)) { index[key] = groups.length; groups.push({ key, logs: [] }); }
+    groups[index[key]].logs.push(l);
+  });
+  const visible = groups.slice(0, limitDays);
+
+  const removeLog = async (l) => {
+    if (!confirm(`Retirer « ${l.taskName} » de l'historique ?`)) return;
+    await db.taskLogs.update(l.id, { deletedAt: Date.now() });
+  };
+
+  return (
+    <>
+      <h1 className="page-title">Historique</h1>
+      <input className="input mb" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="🔍 Rechercher une tâche…" />
+
+      {filtered.length === 0 && <div className="empty">{q ? 'Aucun résultat.' : 'Aucune activité enregistrée pour l\'instant.'}</div>}
+
+      {visible.map((g) => {
+        const total = g.logs.reduce((s, l) => s + (l.durationSec || 0), 0);
+        return (
+          <div key={g.key}>
+            <div className="day-header row space-between">
+              <span>{formatDateFr(g.key)}</span>
+              <span style={{ textTransform: 'none', fontWeight: 500 }}>{g.logs.length} · {formatDuration(total)}</span>
+            </div>
+            {g.logs.map((l) => (
+              <div key={l.id} className="card" style={{ padding: 12, marginBottom: 8 }}>
+                <div className="row space-between" style={{ alignItems: 'flex-start' }}>
+                  <div className="grow">
+                    <div style={{ fontWeight: 600 }}>{l.taskName}</div>
+                    <div className="task-meta">
+                      <span>🕐 {formatTimeFr(l.startedAt)}{l.endedAt && l.durationSec ? ` → ${formatTimeFr(l.endedAt)}` : ''}</span>
+                      <CatPill cat={catMap[l.primaryCategoryId]} />
+                      <span>⏱ {formatDuration(l.durationSec)}</span>
+                      {l.taskId === 0 && <span title="Ajout à la volée">⚡</span>}
+                    </div>
+                    {l.note && <div className="task-desc" style={{ marginTop: 6 }}>📝 {l.note}</div>}
+                  </div>
+                  <button className="btn btn-danger btn-sm" onClick={() => removeLog(l)}>Retirer</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        );
+      })}
+
+      {groups.length > limitDays && (
+        <button className="btn btn-secondary btn-block mt" onClick={() => setLimitDays(limitDays + 30)}>Afficher plus</button>
+      )}
+    </>
+  );
+}
+
+/* =========================================================
+   PAGE STATS
+   ========================================================= */
+function StatsPage({ catMap }) {
+  const [period, setPeriod] = useState('week');
+  const [ref, setRef] = useState(new Date());
+  const [start, end] = getPeriodRange(period, ref);
+
+  const logs = useLiveQuery(
+    async () => (await db.taskLogs.where('startedAt').between(start, end, true, true).toArray()).filter((l) => !l.deletedAt),
+    [start, end], null
+  );
+
+  const isCurrent = getPeriodRange(period, new Date())[0] === start;
+
+  const stats = useMemo(() => {
+    if (!logs) return null;
+    const totalCount = logs.length;
+    const totalSec = logs.reduce((s, l) => s + (l.durationSec || 0), 0);
+
+    const byCat = {};
+    logs.forEach((l) => {
+      const k = l.primaryCategoryId || 0;
+      if (!byCat[k]) byCat[k] = { catId: k, count: 0, sec: 0 };
+      byCat[k].count += 1;
+      byCat[k].sec += l.durationSec || 0;
+    });
+    const cats = Object.values(byCat).sort((a, b) => b.count - a.count || b.sec - a.sec);
+    const maxCount = cats.length ? cats[0].count : 1;
+
+    const byTask = {};
+    logs.forEach((l) => {
+      const k = (l.taskName || '').trim().toLowerCase();
+      if (!byTask[k]) byTask[k] = { name: l.taskName, catId: l.primaryCategoryId, count: 0, sec: 0 };
+      byTask[k].count += 1;
+      byTask[k].sec += l.durationSec || 0;
+    });
+    const top = Object.values(byTask).sort((a, b) => b.count - a.count || b.sec - a.sec).slice(0, 20);
+
+    return { totalCount, totalSec, cats, maxCount, top };
+  }, [logs]);
+
+  const PERIODS = [['day', 'Jour'], ['week', 'Semaine'], ['month', 'Mois'], ['year', 'Année']];
+
+  return (
+    <>
+      <h1 className="page-title">Statistiques</h1>
+      <div className="tabs">
+        {PERIODS.map(([k, label]) => (
+          <button key={k} className={`tab ${period === k ? 'active' : ''}`} onClick={() => { setPeriod(k); setRef(new Date()); }}>{label}</button>
+        ))}
+      </div>
+
+      <div className="row space-between mb">
+        <button className="btn btn-secondary btn-sm" onClick={() => setRef(shiftRef(period, ref, -1))}>‹</button>
+        <button className="btn btn-ghost btn-sm" style={{ textTransform: 'capitalize' }} onClick={() => setRef(new Date())}>{periodLabel(period, ref)}</button>
+        <button className="btn btn-secondary btn-sm" onClick={() => setRef(shiftRef(period, ref, 1))} disabled={isCurrent}>›</button>
+      </div>
+
+      {!stats ? null : (
+        <>
+          <div className="grid-2">
+            <div className="stat-box">
+              <div className="stat-label">Tâches réalisées</div>
+              <div className="stat-value">{stats.totalCount}</div>
+            </div>
+            <div className="stat-box">
+              <div className="stat-label">Temps total</div>
+              <div className="stat-value">{stats.totalSec ? formatDuration(stats.totalSec) : '0 min'}</div>
+            </div>
+          </div>
+
+          <div className="section-title">Par catégorie</div>
+          {stats.cats.length === 0 ? (
+            <div className="empty">Aucune donnée sur cette période.</div>
+          ) : (
+            <div className="card">
+              {stats.cats.map((c) => {
+                const cat = catMap[c.catId];
+                const color = cat ? cat.color : '#8a8a96';
+                return (
+                  <div key={c.catId} className="stat-row">
+                    <div className="row space-between">
+                      <span style={{ fontWeight: 600 }}>{cat ? `${cat.icon} ${cat.name}` : 'Sans catégorie'}</span>
+                      <span className="muted small">{c.count} tâche{c.count > 1 ? 's' : ''} · {formatDuration(c.sec)}</span>
+                    </div>
+                    <div className="bar-bg"><div className="bar-fill" style={{ width: `${(c.count / stats.maxCount) * 100}%`, background: color }} /></div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="section-title">Top tâches</div>
+          {stats.top.length === 0 ? (
+            <div className="empty">Aucune donnée sur cette période.</div>
+          ) : (
+            <div className="card">
+              {stats.top.map((t, i) => (
+                <div key={t.name + i} className="stat-row row space-between">
+                  <div className="grow">
+                    <div style={{ fontWeight: 600 }}>{t.name}</div>
+                    <div className="task-meta"><CatPill cat={catMap[t.catId]} /><span>⏱ {formatDuration(t.sec)}</span></div>
+                  </div>
+                  <div style={{ fontWeight: 700, color: 'var(--accent)' }}>×{t.count}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+/* =========================================================
+   RENDU
+   ========================================================= */
+db.open().catch((e) => {
+  document.getElementById('root').innerHTML =
+    '<div class="loading">Impossible d\'ouvrir la base locale : ' + (e && e.message ? e.message : e) + '</div>';
+});
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
