@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no" />
-<meta name="theme-color" content="#0f0f12" />
+<meta name="theme-color" content="#1b1b1d" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -20,16 +20,18 @@
 
 <style>
   :root {
-    --bg: #0f0f12;
-    --card: #1a1a1f;
-    --card-2: #222229;
-    --border: #2a2a32;
-    --text: #ececf1;
-    --accent: #6c8cff;
-    --muted: #8a8a96;
-    --success: #4ade80;
-    --danger: #ef4444;
-    --radius: 14px;
+    --bg: #1b1b1d;
+    --card: #262628;
+    --card-2: #313134;
+    --border: #343437;
+    --text: #f1efe9;
+    --accent: #f0715f;
+    --accent-2: #ff8f7a;
+    --accent-soft: rgba(240, 113, 95, 0.16);
+    --muted: #8f8d89;
+    --success: #f0715f;
+    --danger: #ff6b6b;
+    --radius: 20px;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body {
@@ -46,39 +48,40 @@
   .main {
     flex: 1;
     padding-top: calc(env(safe-area-inset-top) + 12px);
-    padding-bottom: calc(env(safe-area-inset-bottom) + 84px);
+    padding-bottom: calc(env(safe-area-inset-bottom) + 100px);
   }
   .container { max-width: 640px; margin: 0 auto; padding: 0 16px; }
-  .page-title { font-size: 28px; font-weight: 700; margin: 8px 0 16px; letter-spacing: -0.5px; }
+  .page-title { font-size: 32px; font-weight: 800; margin: 8px 0 16px; letter-spacing: -0.5px; }
 
   /* Navigation */
   .nav {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
-    display: flex; justify-content: space-around;
-    background: rgba(15, 15, 18, 0.92);
-    backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
-    border-top: 1px solid var(--border);
-    padding: 6px 4px calc(env(safe-area-inset-bottom) + 6px);
+    position: fixed; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 8px); z-index: 50;
+    max-width: 616px; margin: 0 auto;
+    display: flex; justify-content: space-around; gap: 4px;
+    background: rgba(38, 38, 40, 0.92);
+    backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+    border: 1px solid rgba(255,255,255,0.05);
+    border-radius: 26px; padding: 6px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.45);
   }
   .nav-item {
-    flex: 1; background: none; border: none; cursor: pointer;
+    flex: 1; background: none; border: none; cursor: pointer; border-radius: 20px;
     display: flex; flex-direction: column; align-items: center; gap: 2px;
-    color: var(--muted); font-size: 11px; padding: 6px 0;
+    color: var(--muted); font-size: 11px; padding: 7px 0; transition: background .2s, color .2s;
   }
-  .nav-item .nav-icon { font-size: 22px; line-height: 1; filter: grayscale(1); opacity: .7; }
-  .nav-item.active { color: var(--accent); }
-  .nav-item.active .nav-icon { filter: none; opacity: 1; }
-
+  .nav-item .nav-icon { display: block; }
+  .nav-item.active { color: var(--accent); background: var(--accent-soft); }
+  
   /* Cards & forms */
   .card {
-    background: var(--card); border: 1px solid var(--border);
+    background: var(--card); border: 1px solid rgba(255,255,255,0.035);
     border-radius: var(--radius); padding: 14px; margin-bottom: 12px;
   }
   .card-title { font-weight: 600; margin: 0 0 10px; font-size: 15px; }
   .label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 6px; }
   .input, .select, textarea.input {
-    width: 100%; background: var(--card-2); border: 1px solid var(--border);
-    border-radius: 10px; padding: 11px 12px; outline: none;
+    width: 100%; background: var(--card-2); border: 1px solid transparent;
+    border-radius: 14px; padding: 11px 12px; outline: none;
     font-size: 16px; /* évite le zoom iOS */
     -webkit-appearance: none; appearance: none;
   }
@@ -94,19 +97,19 @@
 
   /* Buttons */
   .btn {
-    border: 1px solid transparent; border-radius: 10px; padding: 10px 14px;
+    border: 1px solid transparent; border-radius: 16px; padding: 12px 16px;
     font-weight: 600; cursor: pointer; display: inline-flex; align-items: center;
     justify-content: center; gap: 6px; transition: opacity .15s, transform .05s;
     background: var(--card-2); white-space: nowrap;
   }
   .btn:active { transform: scale(0.97); }
   .btn:disabled { opacity: .4; cursor: not-allowed; }
-  .btn-primary { background: var(--accent); color: #fff; }
-  .btn-secondary { background: var(--card-2); border-color: var(--border); }
-  .btn-danger { background: transparent; color: var(--danger); border-color: rgba(239,68,68,.35); }
+  .btn-primary { background: linear-gradient(135deg, var(--accent-2), var(--accent)); color: #fff; box-shadow: 0 8px 22px rgba(240,113,95,0.32); }
+  .btn-secondary { background: var(--card-2); }
+  .btn-danger { background: rgba(255,107,107,0.1); color: var(--danger); }
   .btn-ghost { background: transparent; color: var(--muted); }
   .btn-block { width: 100%; }
-  .btn-sm { padding: 6px 10px; font-size: 13px; border-radius: 8px; }
+  .btn-sm { padding: 7px 12px; font-size: 13px; border-radius: 12px; }
 
   /* Chips & tabs */
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -118,20 +121,20 @@
   .chip.active { color: #fff; }
   .chip.locked { opacity: .85; cursor: default; }
   .tabs {
-    display: flex; background: var(--card); border: 1px solid var(--border);
-    border-radius: 12px; padding: 3px; margin-bottom: 14px;
+    display: flex; background: var(--card); border: 1px solid rgba(255,255,255,0.035);
+    border-radius: 16px; padding: 4px; margin-bottom: 14px;
   }
   .tab {
-    flex: 1; background: none; border: none; padding: 8px 4px; border-radius: 9px;
+    flex: 1; background: none; border: none; padding: 9px 4px; border-radius: 12px;
     color: var(--muted); font-weight: 600; font-size: 14px; cursor: pointer;
   }
-  .tab.active { background: var(--card-2); color: var(--text); }
+  .tab.active { background: var(--card-2); color: var(--text); box-shadow: 0 2px 8px rgba(0,0,0,0.25); }
 
   /* Task item */
   .task {
     display: flex; gap: 12px; align-items: flex-start;
-    background: var(--card); border: 1px solid var(--border);
-    border-radius: var(--radius); padding: 12px; margin-bottom: 10px;
+    background: var(--card); border: 1px solid rgba(255,255,255,0.035);
+    border-radius: var(--radius); padding: 14px; margin-bottom: 10px;
   }
   .task.done { opacity: .5; }
   .task.done .task-name { text-decoration: line-through; }
@@ -139,9 +142,9 @@
     flex-shrink: 0; width: 30px; height: 30px; border-radius: 50%;
     border: 2px solid var(--border); background: transparent; cursor: pointer;
     display: flex; align-items: center; justify-content: center;
-    color: #0f0f12; font-weight: 900; font-size: 15px; margin-top: 1px;
+    color: #fff; font-weight: 900; font-size: 15px; margin-top: 1px;
   }
-  .task-check.checked { background: var(--success); border-color: var(--success); }
+  .task-check.checked { background: var(--accent); border-color: var(--accent); box-shadow: 0 4px 14px rgba(240,113,95,0.4); }
   .task-body { flex: 1; min-width: 0; }
   .task-name { font-weight: 600; word-break: break-word; }
   .task-desc { font-size: 13px; color: var(--muted); margin-top: 2px; }
@@ -150,13 +153,13 @@
 
   /* Modal */
   .modal-overlay {
-    position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,.6);
+    position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,.65);
     display: flex; align-items: flex-end; justify-content: center;
     animation: fadeIn .15s ease;
   }
   .modal {
     background: var(--card); border: 1px solid var(--border); border-bottom: none;
-    border-radius: 20px 20px 0 0; width: 100%; max-width: 640px;
+    border-radius: 28px 28px 0 0; width: 100%; max-width: 640px;
     max-height: 92vh; max-height: 92dvh; display: flex; flex-direction: column;
     animation: slideUp .2s ease;
   }
@@ -185,9 +188,12 @@
   .mb { margin-bottom: 12px; }
 
   /* Stats */
-  .stat-box { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; }
+  .stat-box { background: var(--card); border: 1px solid rgba(255,255,255,0.035); border-radius: var(--radius); padding: 16px; }
+  .stat-box-accent { background: linear-gradient(135deg, var(--accent-2), var(--accent)); border-color: transparent; box-shadow: 0 10px 26px rgba(240,113,95,0.3); }
+  .stat-box-accent .stat-label { color: rgba(255,255,255,0.85); }
+  .stat-box-accent .stat-value { color: #fff; }
   .stat-label { font-size: 12.5px; color: var(--muted); }
-  .stat-value { font-size: 26px; font-weight: 700; margin-top: 4px; letter-spacing: -0.5px; }
+  .stat-value { font-size: 28px; font-weight: 700; margin-top: 4px; letter-spacing: -0.5px; }
   .bar-bg { height: 7px; background: var(--card-2); border-radius: 999px; overflow: hidden; margin-top: 8px; }
   .bar-fill { height: 100%; border-radius: 999px; transition: width .3s ease; }
   .stat-row { padding: 10px 0; border-bottom: 1px solid var(--border); }
@@ -205,7 +211,7 @@
   .day-header { font-size: 13px; font-weight: 700; color: var(--muted); text-transform: capitalize; margin: 18px 4px 8px; }
   .section-title { font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; margin: 20px 4px 8px; }
   .error { color: var(--danger); font-size: 13px; margin-top: 8px; }
-  .banner { background: rgba(108,140,255,.1); border: 1px solid rgba(108,140,255,.3); border-radius: 12px; padding: 10px 12px; font-size: 13px; margin-bottom: 12px; }
+  .banner { background: var(--accent-soft); border: 1px solid rgba(240,113,95,.3); border-radius: 12px; padding: 10px 12px; font-size: 13px; margin-bottom: 12px; }
   .cat-icon { width: 36px; height: 36px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; }
   .loading { display: flex; align-items: center; justify-content: center; min-height: 100vh; color: var(--muted); }
 </style>
@@ -227,19 +233,31 @@ db.version(1).stores({
 });
 
 const DEFAULT_CATEGORIES = [
-  { name: 'Scolaire',          color: '#6c8cff', icon: '📚' },
-  { name: 'Activité physique', color: '#4ade80', icon: '🏃' },
-  { name: 'Tâches ménagères',  color: '#f59e0b', icon: '🧹' },
-  { name: 'Habitudes',         color: '#a78bfa', icon: '🔁' },
-  { name: 'Projet',            color: '#f472b6', icon: '🎯' },
-  { name: 'Santé',             color: '#ef4444', icon: '❤️' },
-  { name: 'Administratif',     color: '#38bdf8', icon: '📋' },
-  { name: 'Loisir',            color: '#fbbf24', icon: '🎮' },
-  { name: 'Travail',           color: '#94a3b8', icon: '💼' },
-  { name: 'Finances',          color: '#22c55e', icon: '💰' },
-  { name: 'Social / Famille',  color: '#fb7185', icon: '👨‍👩‍👧' },
-  { name: 'Alimentation',      color: '#84cc16', icon: '🍽️' },
+  { name: 'Scolaire',          color: '#8fa3e8', icon: '📚' },
+  { name: 'Activité physique', color: '#7cc4a0', icon: '🏃' },
+  { name: 'Tâches ménagères',  color: '#e6c27a', icon: '🧹' },
+  { name: 'Habitudes',         color: '#b39ddb', icon: '🔁' },
+  { name: 'Projet',            color: '#f0715f', icon: '🎯' },
+  { name: 'Santé',             color: '#e05a6a', icon: '❤️' },
+  { name: 'Administratif',     color: '#8fb3c9', icon: '📋' },
+  { name: 'Loisir',            color: '#d9a05b', icon: '🎮' },
+  { name: 'Travail',           color: '#a3a19c', icon: '💼' },
+  { name: 'Finances',          color: '#6fb7a8', icon: '💰' },
+  { name: 'Social / Famille',  color: '#f29fb0', icon: '👨‍👩‍👧' },
+  { name: 'Alimentation',      color: '#b5c46a', icon: '🍽️' },
 ];
+
+// Migration du thème : remplace les anciennes couleurs par défaut (si jamais modifiées)
+const OLD_DEFAULT_COLORS = { 'Scolaire': '#6c8cff', 'Activité physique': '#4ade80', 'Tâches ménagères': '#f59e0b', 'Habitudes': '#a78bfa', 'Projet': '#f472b6', 'Santé': '#ef4444', 'Administratif': '#38bdf8', 'Loisir': '#fbbf24', 'Travail': '#94a3b8', 'Finances': '#22c55e', 'Social / Famille': '#fb7185', 'Alimentation': '#84cc16' };
+db.on('ready', async () => {
+  const cats = await db.categories.toArray();
+  for (const c of cats) {
+    const def = DEFAULT_CATEGORIES.find((d) => d.name === c.name);
+    if (def && OLD_DEFAULT_COLORS[c.name] && c.color.toLowerCase() === OLD_DEFAULT_COLORS[c.name]) {
+      await db.categories.update(c.id, { color: def.color });
+    }
+  }
+});
 
 // Seed au tout premier lancement (création de la base)
 db.on('populate', (tx) => {
@@ -571,11 +589,23 @@ function DurationFields({ lessThanMin, setLessThanMin, duration, setDuration, la
 /* =========================================================
    APP
    ========================================================= */
+const NAV_ICONS = {
+  tasks: <path d="M4 12.5l4.5 4.5L20 6.5" />,
+  history: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>,
+  stats: <path d="M5 20V12M10 20V5M15 20v-9M20 20v-5" />,
+  categories: <><path d="M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3a1 1 0 0 1 0 1.4l-7.3 7.3a1 1 0 0 1-1.4 0z" /><circle cx="8" cy="8" r="1.4" /></>,
+};
+function NavIcon({ name }) {
+  return (
+    <svg className="nav-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor"
+      strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{NAV_ICONS[name]}</svg>
+  );
+}
 const TABS = [
-  { key: 'tasks', label: 'Tâches', icon: '✅' },
-  { key: 'history', label: 'Historique', icon: '🕘' },
-  { key: 'stats', label: 'Stats', icon: '📊' },
-  { key: 'categories', label: 'Catégories', icon: '🏷️' },
+  { key: 'tasks', label: 'Tâches' },
+  { key: 'history', label: 'Historique' },
+  { key: 'stats', label: 'Stats' },
+  { key: 'categories', label: 'Catégories' },
 ];
 
 function App() {
@@ -604,7 +634,7 @@ function App() {
       <nav className="nav">
         {TABS.map((t) => (
           <button key={t.key} className={`nav-item ${tab === t.key ? 'active' : ''}`} onClick={() => setTab(t.key)}>
-            <span className="nav-icon">{t.icon}</span>
+            <NavIcon name={t.key} />
             <span>{t.label}</span>
           </button>
         ))}
@@ -651,7 +681,7 @@ function useReminders() {
 function CategoriesPage({ categories }) {
   const [name, setName] = useState('');
   const [icon, setIcon] = useState('⭐');
-  const [color, setColor] = useState('#6c8cff');
+  const [color, setColor] = useState('#f0715f');
   const [error, setError] = useState('');
   const fileRef = useRef(null);
 
@@ -1350,7 +1380,7 @@ function StatsPage({ catMap }) {
       {!stats ? null : (
         <>
           <div className="grid-2">
-            <div className="stat-box">
+            <div className="stat-box stat-box-accent">
               <div className="stat-label">Tâches réalisées</div>
               <div className="stat-value">{stats.totalCount}</div>
             </div>
