@@ -183,6 +183,8 @@
   .check-row { display: flex; align-items: center; gap: 10px; margin: 14px 0 4px; cursor: pointer; user-select: none; }
   .check-row input { width: 20px; height: 20px; accent-color: var(--accent); margin: 0; }
   .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .grid-2 > * { min-width: 0; }
+  .grid-2 .input, .grid-2 .select { min-width: 0; }
   .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
   .mt { margin-top: 16px; }
   .mb { margin-bottom: 12px; }
@@ -250,6 +252,8 @@ const DEFAULT_CATEGORIES = [
 // Migration du thème : remplace les anciennes couleurs par défaut (si jamais modifiées)
 const OLD_DEFAULT_COLORS = { 'Scolaire': '#6c8cff', 'Activité physique': '#4ade80', 'Tâches ménagères': '#f59e0b', 'Habitudes': '#a78bfa', 'Projet': '#f472b6', 'Santé': '#ef4444', 'Administratif': '#38bdf8', 'Loisir': '#fbbf24', 'Travail': '#94a3b8', 'Finances': '#22c55e', 'Social / Famille': '#fb7185', 'Alimentation': '#84cc16' };
 db.on('ready', async () => {
+  if (localStorage.getItem('lt-theme-migrated-v2')) return;
+  localStorage.setItem('lt-theme-migrated-v2', '1');
   const cats = await db.categories.toArray();
   for (const c of cats) {
     const def = DEFAULT_CATEGORIES.find((d) => d.name === c.name);
@@ -291,6 +295,17 @@ function formatDuration(sec) {
   if (m === 0) return `${h} h`;
   return `${h} h ${m} min`;
 }
+function taskDurationLabel(t) {
+  if (t.noDuration) return null;
+  return t.estimatedDurationMin ? formatDuration(t.estimatedDurationMin * 60) : '< 1 min';
+}
+function logDurationLabel(l) {
+  return l.noDuration ? null : formatDuration(l.durationSec);
+}
+
+// Palette proposée pour les catégories (assortie au thème)
+const COLOR_SWATCHES = ['#f0715f', '#e05a6a', '#f29fb0', '#d9a05b', '#e6c27a', '#b5c46a', '#7cc4a0', '#6fb7a8', '#8fb3c9', '#8fa3e8', '#b39ddb', '#a3a19c'];
+
 function formatDateFr(ts) {
   return new Date(ts).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 }
@@ -568,14 +583,23 @@ function CategoryPicker({ categories, primaryId, setPrimaryId, selectedIds, setS
   );
 }
 
-function DurationFields({ lessThanMin, setLessThanMin, duration, setDuration, label = 'Durée estimée (minutes)' }) {
+const DURATION_MODES = [['duration', 'Avec durée'], ['short', '< 1 min'], ['none', 'Sans durée']];
+function durationModeOf(t) {
+  if (!t) return 'duration';
+  if (t.noDuration) return 'none';
+  return t.estimatedDurationMin ? 'duration' : 'short';
+}
+function DurationFields({ mode, setMode, duration, setDuration, label = 'Durée estimée (minutes)' }) {
   return (
     <>
-      <label className="check-row">
-        <input type="checkbox" checked={lessThanMin} onChange={(e) => setLessThanMin(e.target.checked)} />
-        <span>Moins d'une minute</span>
-      </label>
-      {!lessThanMin && (
+      <label className="label">Durée</label>
+      <div className="tabs" style={{ marginBottom: 0 }}>
+        {DURATION_MODES.map(([k, txt]) => (
+          <button type="button" key={k} className={`tab ${mode === k ? 'active' : ''}`} onClick={() => setMode(k)}>{txt}</button>
+        ))}
+      </div>
+      {mode === 'none' && <div className="muted small" style={{ marginTop: 8 }}>Juste une chose à faire : aucun temps ne sera compté dans les stats.</div>}
+      {mode === 'duration' && (
         <>
           <label className="label">{label}</label>
           <input className="input" type="number" inputMode="numeric" min="1" step="1" value={duration}
@@ -678,7 +702,61 @@ function useReminders() {
 /* =========================================================
    PAGE CATÉGORIES
    ========================================================= */
+function ColorSwatches({ value, onChange }) {
+  return (
+    <div className="row wrap" style={{ gap: 8 }}>
+      {COLOR_SWATCHES.map((c) => (
+        <button type="button" key={c} onClick={() => onChange(c)} aria-label={c}
+          style={{ width: 32, height: 32, borderRadius: '50%', background: c, cursor: 'pointer',
+            border: value.toLowerCase() === c ? '3px solid var(--text)' : '3px solid transparent' }} />
+      ))}
+      <label style={{ position: 'relative', width: 32, height: 32, borderRadius: '50%', cursor: 'pointer',
+        background: 'conic-gradient(#f0715f, #e6c27a, #7cc4a0, #8fa3e8, #b39ddb, #f0715f)',
+        border: COLOR_SWATCHES.includes(value.toLowerCase()) ? '3px solid transparent' : '3px solid var(--text)' }} title="Couleur libre">
+        <input type="color" value={value} onChange={(e) => onChange(e.target.value)}
+          style={{ position: 'absolute', inset: 0, opacity: 0, width: '100%', height: '100%', cursor: 'pointer' }} />
+      </label>
+    </div>
+  );
+}
+
+function CategoryEditModal({ category, categories, onClose }) {
+  const [name, setName] = useState(category.name);
+  const [icon, setIcon] = useState(category.icon);
+  const [color, setColor] = useState(category.color);
+  const [error, setError] = useState('');
+
+  const save = async (e) => {
+    e.preventDefault();
+    const n = name.trim();
+    if (!n) { setError('Le nom est requis.'); return; }
+    if (categories.some((c) => c.id !== category.id && c.name.toLowerCase() === n.toLowerCase())) { setError('Une autre catégorie porte déjà ce nom.'); return; }
+    await db.categories.update(category.id, { name: n, icon: Array.from(icon.trim()).slice(0, 2).join('') || '⭐', color });
+    onClose();
+  };
+
+  return (
+    <Modal title="Modifier la catégorie" onClose={onClose}>
+      <form onSubmit={save}>
+        <div className="center" style={{ margin: '14px 0 4px' }}>
+          <CatPill cat={{ name: name.trim() || 'Aperçu', icon: icon || '⭐', color }} />
+        </div>
+        <label className="label">Nom</label>
+        <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
+        <label className="label">Icône (emoji)</label>
+        <input className="input center" style={{ fontSize: 24 }} value={icon} onChange={(e) => setIcon(Array.from(e.target.value).slice(-2).join(''))} />
+        <div className="muted small" style={{ marginTop: 6 }}>Touche le champ puis choisis un emoji sur le clavier (🌐 ou 😀).</div>
+        <label className="label">Couleur</label>
+        <ColorSwatches value={color} onChange={setColor} />
+        {error && <div className="error">{error}</div>}
+        <button className="btn btn-primary btn-block mt" type="submit">Enregistrer</button>
+      </form>
+    </Modal>
+  );
+}
+
 function CategoriesPage({ categories }) {
+  const [editing, setEditing] = useState(null);
   const [name, setName] = useState('');
   const [icon, setIcon] = useState('⭐');
   const [color, setColor] = useState('#f0715f');
@@ -747,10 +825,12 @@ function CategoriesPage({ categories }) {
             <input className="input center" value={icon} onChange={(e) => setIcon(Array.from(e.target.value).slice(-2).join(''))} />
           </div>
           <div>
-            <label className="label">Couleur</label>
-            <input className="input" type="color" value={color} onChange={(e) => setColor(e.target.value)} />
+            <label className="label">Aperçu</label>
+            <div style={{ minHeight: 46, display: 'flex', alignItems: 'center' }}><CatPill cat={{ name: name.trim() || 'Nouvelle', icon: icon || '⭐', color }} /></div>
           </div>
         </div>
+        <label className="label">Couleur</label>
+        <ColorSwatches value={color} onChange={setColor} />
         {error && <div className="error">{error}</div>}
         <button className="btn btn-primary btn-block mt" type="submit">Ajouter</button>
       </form>
@@ -762,9 +842,11 @@ function CategoriesPage({ categories }) {
           <div className="cat-icon" style={{ background: hexToRgba(c.color, 0.18) }}>{c.icon}</div>
           <div className="grow" style={{ fontWeight: 600 }}>{c.name}</div>
           <span style={{ width: 14, height: 14, borderRadius: '50%', background: c.color, flexShrink: 0 }} />
+          <button className="btn btn-secondary btn-sm" onClick={() => setEditing(c)}>Modifier</button>
           <button className="btn btn-danger btn-sm" onClick={() => remove(c)}>Suppr</button>
         </div>
       ))}
+      {editing && <CategoryEditModal category={editing} categories={categories} onClose={() => setEditing(null)} />}
 
       <div className="section-title">Sauvegarde des données</div>
       <div className="card">
@@ -792,7 +874,7 @@ function TaskFormModal({ task, categories, onClose }) {
   const [description, setDescription] = useState(task ? task.description || '' : '');
   const [primaryId, setPrimaryId] = useState(task ? task.primaryCategoryId : defaultCat);
   const [selectedIds, setSelectedIds] = useState(task ? (task.categoryIds || []).filter((id) => id !== task.primaryCategoryId) : []);
-  const [lessThanMin, setLessThanMin] = useState(task ? task.estimatedDurationMin === undefined || task.estimatedDurationMin === null : false);
+  const [durMode, setDurMode] = useState(durationModeOf(task));
   const [duration, setDuration] = useState(task && task.estimatedDurationMin ? String(task.estimatedDurationMin) : '15');
   const [isRecurring, setIsRecurring] = useState(task ? !!task.isRecurring : false);
   const [recurrenceType, setRecurrenceType] = useState(task && task.recurrenceType ? task.recurrenceType : 'daily');
@@ -821,7 +903,7 @@ function TaskFormModal({ task, categories, onClose }) {
     if (!n) { setError('Le nom est requis.'); return; }
     if (!categories.length) { setError('Crée d\'abord une catégorie.'); return; }
     let est;
-    if (!lessThanMin) {
+    if (durMode === 'duration') {
       est = parseInt(duration, 10);
       if (!est || est < 1) { setError('Durée estimée invalide (≥ 1 minute).'); return; }
     }
@@ -843,6 +925,7 @@ function TaskFormModal({ task, categories, onClose }) {
       primaryCategoryId: primaryId,
       categoryIds: Array.from(new Set([primaryId, ...selectedIds])),
       estimatedDurationMin: est,
+      noDuration: durMode === 'none' ? true : undefined,
       isRecurring,
       recurrenceType: isRecurring ? recurrenceType : undefined,
       recurrenceValue,
@@ -872,7 +955,7 @@ function TaskFormModal({ task, categories, onClose }) {
         <CategoryPicker categories={categories} primaryId={primaryId} setPrimaryId={setPrimaryId}
           selectedIds={selectedIds} setSelectedIds={setSelectedIds} />
 
-        <DurationFields lessThanMin={lessThanMin} setLessThanMin={setLessThanMin} duration={duration} setDuration={setDuration} />
+        <DurationFields mode={durMode} setMode={setDurMode} duration={duration} setDuration={setDuration} />
 
         <label className="check-row">
           <input type="checkbox" checked={isRecurring} onChange={(e) => setIsRecurring(e.target.checked)} />
@@ -938,7 +1021,7 @@ function TaskFormModal({ task, categories, onClose }) {
           </>
         ) : (
           <>
-            <div className="grid-2">
+            <div>
               <div>
                 <label className="label">Date et heure</label>
                 <input className="input" type="datetime-local" value={scheduledAt} onChange={(e) => setScheduledAt(e.target.value)} />
@@ -967,7 +1050,7 @@ function QuickAddModal({ categories, onClose }) {
   const [name, setName] = useState('');
   const [primaryId, setPrimaryId] = useState(categories[0] ? categories[0].id : 0);
   const [selectedIds, setSelectedIds] = useState([]);
-  const [lessThanMin, setLessThanMin] = useState(false);
+  const [durMode, setDurMode] = useState('duration');
   const [duration, setDuration] = useState('15');
   const [when, setWhen] = useState(toLocalInputValue(new Date()));
   const [note, setNote] = useState('');
@@ -981,7 +1064,7 @@ function QuickAddModal({ categories, onClose }) {
     const startedAt = fromLocalInputValue(when);
     if (isNaN(startedAt)) { setError('Date invalide.'); return; }
     let durationSec;
-    if (!lessThanMin) {
+    if (durMode === 'duration') {
       const m = parseInt(duration, 10);
       if (!m || m < 1) { setError('Durée invalide (≥ 1 minute).'); return; }
       durationSec = m * 60;
@@ -994,6 +1077,7 @@ function QuickAddModal({ categories, onClose }) {
       startedAt,
       endedAt: durationSec ? startedAt + durationSec * 1000 : undefined,
       durationSec,
+      noDuration: durMode === 'none' ? true : undefined,
       note: note.trim() || undefined,
       createdAt: Date.now(),
     });
@@ -1009,7 +1093,7 @@ function QuickAddModal({ categories, onClose }) {
         <CategoryPicker categories={categories} primaryId={primaryId} setPrimaryId={setPrimaryId}
           selectedIds={selectedIds} setSelectedIds={setSelectedIds} />
 
-        <DurationFields lessThanMin={lessThanMin} setLessThanMin={setLessThanMin} duration={duration} setDuration={setDuration} label="Durée (minutes)" />
+        <DurationFields mode={durMode} setMode={setDurMode} duration={duration} setDuration={setDuration} label="Durée (minutes)" />
 
         <label className="label">Quand ?</label>
         <input className="input" type="datetime-local" value={when} max={toLocalInputValue(new Date(Date.now() + 86400000))} onChange={(e) => setWhen(e.target.value)} />
@@ -1138,6 +1222,7 @@ function TasksPage({ categories, catMap }) {
       startedAt: now,
       endedAt: durationSec ? now + durationSec * 1000 : undefined,
       durationSec,
+      noDuration: task.noDuration ? true : undefined,
       createdAt: now,
     });
   };
@@ -1221,11 +1306,11 @@ function TasksPage({ categories, catMap }) {
                 ))}
                 <span>{t.isRecurring ? '🔁 ' : '📅 '}{recurrenceLabel(t)}</span>
                 {time && <span>🕐 {time}{(time && (t.reminderOffsetMin || t.reminderOffsetMin === 0)) ? ` · 🔔 ${offsetLabel(Number(t.reminderOffsetMin))}` : ''}</span>}
-                <span>⏱ {t.estimatedDurationMin ? formatDuration(t.estimatedDurationMin * 60) : '< 1 min'}</span>
+                {taskDurationLabel(t) && <span>⏱ {taskDurationLabel(t)}</span>}
                 {overdue && filter === 'all' && <span style={{ color: 'var(--danger)' }}>Passée</span>}
               </div>
               <div className="task-actions">
-                {!done && <button className="btn btn-ghost btn-sm" onClick={() => setModal({ type: 'precise', task: t })}>⏱ Début/fin</button>}
+                {!done && !t.noDuration && <button className="btn btn-ghost btn-sm" onClick={() => setModal({ type: 'precise', task: t })}>⏱ Début/fin</button>}
                 <button className="btn btn-secondary btn-sm" onClick={() => setModal({ type: 'form', task: t })}>Modifier</button>
                 <button className="btn btn-danger btn-sm" onClick={() => removeTask(t)}>Suppr</button>
               </div>
@@ -1288,7 +1373,7 @@ function HistoryPage({ catMap }) {
           <div key={g.key}>
             <div className="day-header row space-between">
               <span>{formatDateFr(g.key)}</span>
-              <span style={{ textTransform: 'none', fontWeight: 500 }}>{g.logs.length} · {formatDuration(total)}</span>
+              <span style={{ textTransform: 'none', fontWeight: 500 }}>{g.logs.length}{total ? ` · ${formatDuration(total)}` : ''}</span>
             </div>
             {g.logs.map((l) => (
               <div key={l.id} className="card" style={{ padding: 12, marginBottom: 8 }}>
@@ -1298,7 +1383,7 @@ function HistoryPage({ catMap }) {
                     <div className="task-meta">
                       <span>🕐 {formatTimeFr(l.startedAt)}{l.endedAt && l.durationSec ? ` → ${formatTimeFr(l.endedAt)}` : ''}</span>
                       <CatPill cat={catMap[l.primaryCategoryId]} />
-                      <span>⏱ {formatDuration(l.durationSec)}</span>
+                      {logDurationLabel(l) && <span>⏱ {logDurationLabel(l)}</span>}
                       {l.taskId === 0 && <span title="Ajout à la volée">⚡</span>}
                     </div>
                     {l.note && <div className="task-desc" style={{ marginTop: 6 }}>📝 {l.note}</div>}
@@ -1402,7 +1487,7 @@ function StatsPage({ catMap }) {
                   <div key={c.catId} className="stat-row">
                     <div className="row space-between">
                       <span style={{ fontWeight: 600 }}>{cat ? `${cat.icon} ${cat.name}` : 'Sans catégorie'}</span>
-                      <span className="muted small">{c.count} tâche{c.count > 1 ? 's' : ''} · {formatDuration(c.sec)}</span>
+                      <span className="muted small">{c.count} tâche{c.count > 1 ? 's' : ''}{c.sec ? ` · ${formatDuration(c.sec)}` : ''}</span>
                     </div>
                     <div className="bar-bg"><div className="bar-fill" style={{ width: `${(c.count / stats.maxCount) * 100}%`, background: color }} /></div>
                   </div>
@@ -1420,7 +1505,7 @@ function StatsPage({ catMap }) {
                 <div key={t.name + i} className="stat-row row space-between">
                   <div className="grow">
                     <div style={{ fontWeight: 600 }}>{t.name}</div>
-                    <div className="task-meta"><CatPill cat={catMap[t.catId]} /><span>⏱ {formatDuration(t.sec)}</span></div>
+                    <div className="task-meta"><CatPill cat={catMap[t.catId]} />{t.sec > 0 && <span>⏱ {formatDuration(t.sec)}</span>}</div>
                   </div>
                   <div style={{ fontWeight: 700, color: 'var(--accent)' }}>×{t.count}</div>
                 </div>
