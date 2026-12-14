@@ -1,4 +1,4 @@
-# Kiroku
+# Hibi
 
 Mon journal d'activités (PWA iPhone, 100 % locale).
 

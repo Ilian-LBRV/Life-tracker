@@ -7,8 +7,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-<meta name="apple-mobile-web-app-title" content="Kiroku" />
-<title>Kiroku</title>
+<meta name="apple-mobile-web-app-title" content="Hibi" />
+<title>Hibi</title>
 <link rel="apple-touch-icon" href="apple-touch-icon.png" />
 <link rel="icon" type="image/png" href="icon-512.png" />
 <link rel="manifest" href="manifest.webmanifest" />
@@ -183,7 +183,7 @@ input::-webkit-date-and-time-value{text-align:left}
 const { useState, useEffect, useMemo, useRef, useCallback, createContext, useContext, Fragment } = React;
 
 /* ============================ Base de données ============================ */
-const db = new Dexie('KirokuDB');
+const db = new Dexie('KirokuDB'); // nom interne conservé (ancien nom de l'app) pour garder les données
 db.version(1).stores({
   categories: '++id, name, archived, order',
   activities: '++id, categoryId, name, favorite, archived, order',
@@ -903,7 +903,7 @@ function Home() {
   const d = new Date(now);
   return (
     <div className="page">
-      <div className="h1">Kiroku</div>
+      <div className="h1">Hibi</div>
       <div className="sub">{DAYS[d.getDay()][0].toUpperCase() + DAYS[d.getDay()].slice(1)} {d.getDate()} {MONTHS[d.getMonth()]}</div>
       {needBackup && (
         <div className="banner">
@@ -1418,7 +1418,7 @@ async function shareOrDownload(text, filename, mime) {
   return true;
 }
 function buildBackup(m) {
-  return JSON.stringify({ app: 'Kiroku', version: 1, exportedAt: new Date().toISOString(),
+  return JSON.stringify({ app: 'Hibi', version: 1, exportedAt: new Date().toISOString(),
     data: { categories: m.categories, activities: m.activities, items: m.items, entries: m.entriesAll, settings: Object.entries(m.settings).filter(([k]) => k !== 'lastExportAt').map(([key, value]) => ({ key, value })) } });
 }
 function buildCSV(m) {
@@ -1662,7 +1662,7 @@ function SettingsPage() {
       const ok = await m.ask({ title: 'Remplacer toutes les données ?', message: `Le fichier contient ${plural(n, 'enregistrement')}${obj.exportedAt ? ' (sauvegarde du ' + new Date(obj.exportedAt).toLocaleDateString('fr-FR') + ')' : ''}. Les données actuelles de cet appareil seront remplacées.`, buttons: [{ label: 'Remplacer', value: 1, style: 'danger' }, { label: 'Annuler', value: 0 }] });
       if (!ok) return;
       await importBackup(obj); m.toast('Données importées');
-    } catch (e) { m.ask({ title: 'Import impossible', message: 'Ce fichier n\'est pas une sauvegarde Kiroku valide.', buttons: [{ label: 'OK', value: 1 }] }); }
+    } catch (e) { m.ask({ title: 'Import impossible', message: 'Ce fichier n\'est pas une sauvegarde Hibi valide.', buttons: [{ label: 'OK', value: 1 }] }); }
   };
   const cats = m.categories.filter(c => !c.archived);
   const archCats = m.categories.filter(c => c.archived);
@@ -1728,12 +1728,12 @@ function SettingsPage() {
         <button className="btn primary" onClick={() => m.exportJSON()}>Exporter une sauvegarde (JSON)</button>
         <button className="btn" style={{ marginTop: 10 }} onClick={() => fileRef.current.click()}>Importer une sauvegarde (remplace tout)</button>
         <input ref={fileRef} type="file" accept=".json,application/json" style={{ display: 'none' }} onChange={onFile} />
-        <button className="btn" style={{ marginTop: 10 }} onClick={() => shareOrDownload(buildCSV(m), `kiroku-${dateInput(Date.now())}.csv`, 'text/csv')}>Exporter en CSV</button>
+        <button className="btn" style={{ marginTop: 10 }} onClick={() => shareOrDownload(buildCSV(m), `hibi-${dateInput(Date.now())}.csv`, 'text/csv')}>Exporter en CSV</button>
       </div>
       <div className="small muted" style={{ margin: '4px 8px 0', lineHeight: 1.45 }}>
-        ⚠️ Avant de supprimer l'icône Kiroku de l'écran d'accueil, exporte une sauvegarde : la supprimer peut effacer les données.
+        ⚠️ Avant de supprimer l'icône Hibi de l'écran d'accueil, exporte une sauvegarde : la supprimer peut effacer les données.
       </div>
-      <div className="small muted" style={{ textAlign: 'center', marginTop: 28 }}>Kiroku · 記録 · {m.entries.length} enregistrements · {m.items.filter(i => !i.mergedInto).length} éléments</div>
+      <div className="small muted" style={{ textAlign: 'center', marginTop: 28 }}>Hibi · 日々 · {m.entries.length} enregistrements · {m.items.filter(i => !i.mergedInto).length} éléments</div>
     </div>
   );
 }
@@ -1800,7 +1800,7 @@ function App() {
   }, []);
   const exportJSON = useCallback(async () => {
     const mm = modelRef.current;
-    const ok = await shareOrDownload(buildBackup(mm), `kiroku-sauvegarde-${dateInput(Date.now())}.json`, 'application/json');
+    const ok = await shareOrDownload(buildBackup(mm), `hibi-sauvegarde-${dateInput(Date.now())}.json`, 'application/json');
     if (ok) { await setSetting('lastExportAt', Date.now()); toast('Sauvegarde exportée'); }
   }, []);
 
