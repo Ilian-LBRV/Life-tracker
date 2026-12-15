@@ -169,7 +169,7 @@ input::-webkit-date-and-time-value{text-align:left}
 .ord[disabled]{opacity:.25}
 .note{white-space:pre-wrap;font-size:14px;color:var(--text);opacity:.85;margin-top:4px}
 .err{color:var(--danger);font-size:14px;margin:-4px 4px 12px}
-.toast{position:fixed;left:50%;top:calc(var(--sat) + 12px);transform:translateX(-50%);background:var(--card-2);padding:11px 18px;border-radius:16px;z-index:100;font-size:15px;font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,.4);animation:fade .2s;max-width:90%;text-align:center}
+.toast{display:flex;flex-direction:column;align-items:center;position:fixed;left:50%;top:calc(var(--sat) + 12px);transform:translateX(-50%);background:var(--card-2);padding:11px 18px;border-radius:16px;z-index:100;font-size:15px;font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,.4);animation:fade .2s;max-width:90%;text-align:center}
 .svgchart text{font-family:inherit}
 </style>
 </head>
@@ -224,6 +224,26 @@ async function seedIfNeeded() {
     }
     await db.settings.put({ key: 'seeded', value: true });
     await db.settings.put({ key: 'installedAt', value: now });
+  });
+}
+
+/* Activités compteurs (ajoutées aussi aux données existantes, sans rien modifier d'autre) */
+const COUNTER_SEED = [
+  ['Spirituel', { name: 'Prière', emoji: '🙏', mode: 'count', unit: '' }],
+  ['Activité physique', { name: 'Pompes', emoji: '💪', mode: 'count', unit: 'pompes' }],
+];
+async function migrateCounters() {
+  if (await getSetting('seedCounters')) return;
+  await db.transaction('rw', db.categories, db.activities, db.settings, async () => {
+    const cats = await db.categories.toArray(), acts = await db.activities.toArray();
+    for (const [catName, def] of COUNTER_SEED) {
+      if (acts.some(a => norm(a.name) === norm(def.name))) continue;
+      const cat = cats.find(c => norm(c.name) === norm(catName) && !c.archived) || cats.find(c => !c.archived);
+      if (!cat) continue;
+      const order = Math.max(-1, ...acts.filter(a => a.categoryId === cat.id).map(a => a.order || 0)) + 1;
+      await db.activities.add({ categoryId: cat.id, ...def, favorite: 1, archived: 0, order, forgotThresholdMin: 240, createdAt: Date.now() });
+    }
+    await db.settings.put({ key: 'seedCounters', value: true });
   });
 }
 
@@ -348,6 +368,24 @@ function splitDays(e) {
   return out;
 }
 
+/* Compteurs : un enregistrement « count » n'a pas de durée (début = fin, durée 0) */
+const isCount = e => e && e.kind === 'count';
+const isCountAct = a => !!a && a.mode === 'count';
+function qtyLabel(q, unit) { q = q || 0; return unit ? `${q.toLocaleString('fr-FR')} ${unit}` : `${q.toLocaleString('fr-FR')} fois`; }
+const MOMENTS = [['Matin', 5, 12], ['Après-midi', 12, 18], ['Soir', 18, 23], ['Nuit', 23, 5]];
+function momentOf(ts) { const h = new Date(ts).getHours(); return h >= 5 && h < 12 ? 0 : h >= 12 && h < 18 ? 1 : h >= 18 && h < 23 ? 2 : 3; }
+async function saveCount(fields, id) {
+  const now = Date.now();
+  const itemId = await resolveItem(fields.activityId, fields.itemName);
+  const rec = { kind: 'count', activityId: fields.activityId, itemId: itemId || null, startedAt: fields.at, endedAt: fields.at, durationSec: 0, pausedSec: 0,
+    quantity: Math.max(1, Math.round(fields.quantity || 1)), note: (fields.note || '').trim(), updatedAt: now };
+  let newId = id;
+  if (id) await db.entries.update(id, rec);
+  else newId = await db.entries.add(Object.assign(rec, { source: 'manual', createdAt: now }));
+  bump();
+  return newId;
+}
+
 /* Timer */
 function timerElapsed(t, now) { return Math.max(0, (t.pausedAt || now) - t.startedAt - (t.pausedTotalMs || 0)); }
 
@@ -424,14 +462,15 @@ function buildModel(data) {
     activities.filter(a => a.categoryId === c.id).forEach((a, i) => actColor[a.id] = shade(c.color, i));
   });
   // dernier élément utilisé par activité + fréquence des éléments
-  const lastItem = {}, itemLastUse = {};
+  const lastItem = {}, itemLastUse = {}, lastQty = {};
   entries.forEach(e => {
+    if (isCount(e) && !(e.activityId in lastQty)) lastQty[e.activityId] = e.quantity || 1;
     if (!(e.activityId in lastItem)) lastItem[e.activityId] = e.itemId ? (itemById[e.itemId]?.name || '') : '';
     if (e.itemId && !(e.itemId in itemLastUse)) itemLastUse[e.itemId] = e.startedAt;
   });
   const activeCats = categories.filter(c => !c.archived);
   const pickable = activities.filter(a => !a.archived && catById[a.categoryId] && !catById[a.categoryId].archived);
-  return { ...data, categories, catById, activities, actById, itemById, entries, actColor, lastItem, itemLastUse, activeCats, pickable, timer: data.settings.activeTimer || null };
+  return { ...data, categories, catById, activities, actById, itemById, entries, actColor, lastItem, itemLastUse, activeCats, pickable, lastQty, timer: data.settings.activeTimer || null };
 }
 const catColorOf = (m, actId) => m.catById[m.actById[actId]?.categoryId]?.color || '#a3a19c';
 const itemName = (m, id) => (id && m.itemById[id]) ? m.itemById[id].name : '';
@@ -514,7 +553,7 @@ function ItemInput({ activityId, value, onChange, autoFocus }) {
   return (
     <div className="field">
       <label>Élément <span style={{ fontWeight: 400 }}>· facultatif</span></label>
-      <input className="input" value={value} placeholder={act?.suggest === 'bible' ? 'Livre (ex. Proverbes)' : 'Ce que tu fais précisément'}
+      <input className="input" value={value} placeholder={act?.suggest === 'bible' ? 'Livre (ex. Proverbes)' : isCountAct(act) ? 'Sujet, précision… (ex. famille)' : 'Ce que tu fais précisément'}
         onChange={e => onChange(e.target.value)} onFocus={() => setFocus(true)} onBlur={() => setTimeout(() => setFocus(false), 120)}
         autoFocus={autoFocus} autoCapitalize="sentences" autoComplete="off" />
       {focus && (sugg.length > 0 || !exists) && (
@@ -543,10 +582,10 @@ function ActivityButton({ activityId, onClick, placeholder = 'Choisir une activi
   );
 }
 
-function ActivityPicker({ onPick, onClose }) {
+function ActivityPicker({ onPick, onClose, only }) {
   const m = useApp();
   const [q, setQ] = useState('');
-  const list = m.pickable.filter(a => !q || norm(a.name).includes(norm(q)) || norm(m.catById[a.categoryId]?.name).includes(norm(q)));
+  const list = m.pickable.filter(a => (!only || (only === 'count') === isCountAct(a))).filter(a => !q || norm(a.name).includes(norm(q)) || norm(m.catById[a.categoryId]?.name).includes(norm(q)));
   const toggleFav = async (a) => { await db.activities.update(a.id, { favorite: a.favorite ? 0 : 1 }); bump(); };
   return (
     <Sheet title="Activité" onClose={onClose} full>
@@ -562,7 +601,7 @@ function ActivityPicker({ onPick, onClose }) {
                 <div key={a.id} className="list-item" style={{ padding: '8px 10px 8px 16px' }}>
                   <button className="row" style={{ flex: 1, minWidth: 0, textAlign: 'left' }} onClick={() => onPick(a.id)}>
                     <Emo emoji={a.emoji} color={c.color} />
-                    <div className="li-main"><div className="li-title">{a.name}</div>
+                    <div className="li-main"><div className="li-title">{a.name}{isCountAct(a) ? <span className="muted small" style={{ fontWeight: 500 }}> · compteur</span> : null}</div>
                       {m.lastItem[a.id] ? <div className="li-sub">Dernier : {m.lastItem[a.id]}</div> : null}</div>
                   </button>
                   <button onClick={() => toggleFav(a)} style={{ padding: 10, color: a.favorite ? 'var(--accent)' : 'var(--muted)' }} aria-label="Favori">
@@ -602,9 +641,9 @@ function EntryRow({ e, onClick, showDate }) {
       <Emo emoji={a?.emoji} color={c?.color} />
       <div className="li-main">
         <div className="li-title">{a?.name || 'Activité supprimée'}{it ? <span className="muted" style={{ fontWeight: 500 }}> · {it}</span> : null}</div>
-        <div className="li-sub">{showDate ? dayLabel(e.startedAt) + ' · ' : ''}{hm(e.startedAt)} – {hm(e.endedAt)}{cross ? ' (+1 j)' : ''}{e.note ? ' · ' + e.note : ''}</div>
+        <div className="li-sub">{showDate ? dayLabel(e.startedAt) + ' · ' : ''}{isCount(e) ? hm(e.startedAt) : <>{hm(e.startedAt)} – {hm(e.endedAt)}{cross ? ' (+1 j)' : ''}</>}{e.note ? ' · ' + e.note : ''}</div>
       </div>
-      <div className="li-right">{fmtDur(e.durationSec)}</div>
+      <div className="li-right">{isCount(e) ? <span style={{ color: 'var(--accent)' }}>{a?.unit ? qtyLabel(e.quantity, a.unit) : '✓'}</span> : fmtDur(e.durationSec)}</div>
     </button>
   );
 }
@@ -669,27 +708,39 @@ function IdleTimer() {
   const m = useApp();
   const d = m.draft, setD = m.setDraft;
   const [err, setErr] = useState('');
+  const selAct = m.actById[d.activityId];
   const start = () => {
     if (!d.activityId || !m.actById[d.activityId]) { setErr('Choisis d\'abord une activité.'); return; }
     setErr('');
+    if (isCountAct(selAct)) {
+      if (selAct.unit) { m.open({ type: 'entry', presetActivity: selAct.id }); return; }
+      m.quickCount(selAct, { itemName: d.itemName, note: d.note });
+      setD({ activityId: d.activityId, itemName: '', note: '', offset: 0 });
+      return;
+    }
     m.startTimer({ activityId: d.activityId, itemName: d.itemName, note: d.note, offsetMin: d.offset });
     setD({ activityId: d.activityId, itemName: '', note: '', offset: 0 });
   };
   return (
     <div>
-      <div className="clock muted" style={{ margin: '6px 0 18px', fontSize: 54, opacity: .5 }}>00:00</div>
+      {isCountAct(selAct) ? <div className="clock" style={{ margin: '6px 0 18px', fontSize: 34, color: 'var(--accent)' }}>✓ Compteur</div>
+        : <div className="clock muted" style={{ margin: '6px 0 18px', fontSize: 54, opacity: .5 }}>00:00</div>}
       <ActivityButton activityId={d.activityId} onClick={() => m.open({ type: 'picker', onPick: id => setD({ ...d, activityId: id, itemName: m.lastItem[id] || '' }) })} />
-      {d.activityId ? <>
+      {d.activityId && !(isCountAct(selAct) && selAct.unit) ? <>
         <ItemInput activityId={d.activityId} value={d.itemName} onChange={v => setD({ ...d, itemName: v })} />
         <div className="field"><label>Note <span style={{ fontWeight: 400 }}>· facultatif</span></label>
           <textarea className="input" rows="2" value={d.note} placeholder="Pour moi seul" onChange={e => setD({ ...d, note: e.target.value })} /></div>
       </> : null}
+      {!isCountAct(selAct) && <>
       <span className="flabel">J'ai commencé il y a…</span>
       <div className="chips">
         {[0, 5, 10, 15, 20, 25, 30].map(n => <button key={n} className={'chip' + (d.offset === n ? ' on' : '')} onClick={() => setD({ ...d, offset: n })}>{n ? `${n} min` : 'À l\'instant'}</button>)}
       </div>
+      </>}
       {err && <div className="err">{err}</div>}
-      <button className="btn primary big" onClick={start}><Icon name="play" size={22} /> Démarrer</button>
+      {isCountAct(selAct)
+        ? <button className="btn primary big" onClick={start}>✓ {selAct.unit ? 'Saisir le nombre' : 'Enregistrer'}</button>
+        : <button className="btn primary big" onClick={start}><Icon name="play" size={22} /> Démarrer</button>}
     </div>
   );
 }
@@ -769,7 +820,7 @@ function TimerEditSheet({ onClose }) {
   };
   return (
     <Sheet title="Modifier le chrono" onClose={onClose}>
-      <ActivityButton activityId={activityId} onClick={() => m.open({ type: 'picker', onPick: id => { setAct(id); setItem(m.lastItem[id] || ''); } })} />
+      <ActivityButton activityId={activityId} onClick={() => m.open({ type: 'picker', only: 'duration', onPick: id => { setAct(id); setItem(m.lastItem[id] || ''); } })} />
       <ItemInput activityId={activityId} value={itemNameV} onChange={setItem} />
       <div className="field"><label>Note</label><textarea className="input" rows="2" value={note} onChange={e => setNote(e.target.value)} /></div>
       <div className="field"><label>Début</label><input type="datetime-local" className="input" value={start} onChange={e => setStart(e.target.value)} /></div>
@@ -786,7 +837,7 @@ function TimerFull({ onClose }) {
 }
 
 /* ============================ Saisie après coup / modification ============================ */
-function EntrySheet({ entry, onClose, presetDay }) {
+function EntrySheet({ entry, onClose, presetDay, presetActivity }) {
   const m = useApp();
   const now = Date.now();
   const init = useMemo(() => {
@@ -794,10 +845,12 @@ function EntrySheet({ entry, onClose, presetDay }) {
       const span = (entry.endedAt - entry.startedAt) / 1000;
       return { activityId: entry.activityId, itemName: itemName(m, entry.itemId), note: entry.note || '', date: dateInput(entry.startedAt),
         mode: Math.abs(span - entry.durationSec) > 30 ? 'both' : 'range', startT: hm(entry.startedAt), endT: hm(entry.endedAt),
-        durH: Math.floor(Math.round(entry.durationSec / 60) / 60), durM: Math.round(entry.durationSec / 60) % 60, endMode: 'time' };
+        durH: Math.floor(Math.round(entry.durationSec / 60) / 60), durM: Math.round(entry.durationSec / 60) % 60, endMode: 'time',
+        qty: String(entry.quantity || 1), atT: hm(entry.startedAt), atNow: false };
     }
     const day = presetDay || now;
-    return { activityId: null, itemName: '', note: '', date: dateInput(day), mode: 'dur', startT: hm(now - 3600000), endT: hm(now), durH: 0, durM: 30, endMode: 'now' };
+    return { activityId: presetActivity || null, itemName: presetActivity ? (m.lastItem[presetActivity] || '') : '', note: '', date: dateInput(day), mode: 'dur', startT: hm(now - 3600000), endT: hm(now), durH: 0, durM: 30, endMode: 'now',
+      qty: String((presetActivity && m.lastQty[presetActivity]) || 10), atT: hm(now), atNow: !presetDay };
   }, []);
   const [f, setF] = useState(init);
   const [err, setErr] = useState('');
@@ -820,8 +873,19 @@ function EntrySheet({ entry, onClose, presetDay }) {
     return { startedAt: s, endedAt: e, durationSec: dur, pausedSec: span - dur };
   };
   const r = compute();
+  const act = m.actById[f.activityId];
+  const counter = isCountAct(act) || isCount(entry);
+  const qtyN = Math.round(parseFloat(String(f.qty).replace(',', '.')) || 0);
   const save = async () => {
     if (!f.activityId) return setErr('Choisis une activité.');
+    if (counter) {
+      const at = (f.atNow && isToday) ? Date.now() : atTime(dayTs, f.atT || '12:00');
+      if (act?.unit && !(qtyN > 0)) return setErr('Indique une quantité.');
+      if (at > Date.now() + 60000) return setErr('Cette heure est dans le futur.');
+      await saveCount({ activityId: f.activityId, itemName: f.itemName, note: f.note, at, quantity: act?.unit ? qtyN : (entry?.quantity || 1) }, entry?.id);
+      m.toast(entry ? 'Modifié' : `${act?.emoji || ''} ${act?.unit ? qtyLabel(qtyN, act.unit) : act?.name} enregistré`);
+      onClose(); return;
+    }
     if (!(r.durationSec > 0)) return setErr('La durée doit être supérieure à 0.');
     if (r.endedAt > Date.now() + 60000) return setErr('La fin est dans le futur.');
     if (f.mode === 'both' && durSecInput > (r.endedAt - r.startedAt) / 1000 + 30) return setErr('La durée dépasse l\'écart entre le début et la fin.');
@@ -849,8 +913,13 @@ function EntrySheet({ entry, onClose, presetDay }) {
     </>
   );
   return (
-    <Sheet title={entry ? 'Modifier' : 'Ajouter après coup'} onClose={onClose} full>
-      <ActivityButton activityId={f.activityId} onClick={() => m.open({ type: 'picker', onPick: id => setF(p => ({ ...p, activityId: id, itemName: entry ? p.itemName : (m.lastItem[id] || '') })) })} />
+    <Sheet title={entry ? 'Modifier' : presetActivity ? `${act?.emoji || ''} ${act?.name || ''}` : 'Ajouter après coup'} onClose={onClose} full>
+      {counter && act?.unit && <>
+        <span className="flabel">Combien de {act.unit} ?</span>
+        <input className="input tabular" type="number" inputMode="numeric" min="1" value={f.qty} onChange={e => set('qty', e.target.value)} style={{ fontSize: 34, fontWeight: 800, textAlign: 'center', height: 74, marginBottom: 10 }} />
+        <div className="chips">{[5, 10, 15, 20, 25, 30, 40, 50, 100].map(n => <button key={n} className={'chip' + (qtyN === n ? ' on' : '')} onClick={() => set('qty', String(n))}>{n}</button>)}</div>
+      </>}
+      {!presetActivity && <ActivityButton activityId={f.activityId} onClick={() => m.open({ type: 'picker', only: entry ? (counter ? 'count' : 'duration') : null, onPick: id => setF(p => ({ ...p, activityId: id, itemName: entry ? p.itemName : (m.lastItem[id] || ''), qty: String(m.lastQty[id] || p.qty) })) })} />}
       {f.activityId && <ItemInput activityId={f.activityId} value={f.itemName} onChange={v => set('itemName', v)} />}
       <div className="field"><label>Note</label><textarea className="input" rows="2" value={f.note} onChange={e => set('note', e.target.value)} placeholder="Pour moi seul" /></div>
       <div className="field"><label>Date</label>
@@ -859,6 +928,11 @@ function EntrySheet({ entry, onClose, presetDay }) {
           {[0, 1, 2].map(n => { const v = dateInput(addDays(startOfDay(now), -n)); return <button key={n} className={'chip' + (f.date === v ? ' on' : '')} onClick={() => set('date', v)}>{['Aujourd\'hui', 'Hier', 'Avant-hier'][n]}</button>; })}
         </div>
       </div>
+      {counter ? <>
+        <span className="flabel">Heure</span>
+        {isToday && !entry && <Seg value={f.atNow ? 'now' : 'time'} onChange={v => set('atNow', v === 'now')} options={[['now', 'Maintenant'], ['time', 'Heure choisie']]} />}
+        {(!isToday || entry || !f.atNow) && <div className="field"><input type="time" className="input" value={f.atT} onChange={e => set('atT', e.target.value)} /></div>}
+      </> : <>
       <span className="flabel">Temps</span>
       <Seg value={f.mode} onChange={v => set('mode', v)} options={[['dur', 'Durée'], ['range', 'Début et fin'], ['both', 'Les deux']]} />
       {f.mode === 'dur' && <>
@@ -877,8 +951,9 @@ function EntrySheet({ entry, onClose, presetDay }) {
           {!sameDay(r.startedAt, r.endedAt - 1) && <span className="small muted">({sameDay(r.endedAt, dayTs) ? 'commencé la veille' : 'fini le lendemain'})</span>}
           <span className="spacer" /><b style={{ color: 'var(--accent)' }}>{fmtDur(r.durationSec)}</b></div>
       </div>
+      </>}
       {err && <div className="err">{err}</div>}
-      <button className="btn primary big" onClick={save}>{entry ? 'Enregistrer' : 'Ajouter'}</button>
+      <button className="btn primary big" onClick={save}>{entry || presetActivity ? 'Enregistrer' : 'Ajouter'}</button>
       {entry && <button className="btn danger" style={{ marginTop: 10 }} onClick={del}>Supprimer</button>}
       {entry && <p className="small muted" style={{ textAlign: 'center' }}>{entry.source === 'timer' ? 'Enregistré avec le chrono' : 'Saisi à la main'} · créé {dayLabel(entry.createdAt)} à {hm(entry.createdAt)}</p>}
     </Sheet>
@@ -886,6 +961,13 @@ function EntrySheet({ entry, onClose, presetDay }) {
 }
 
 /* ============================ Accueil ============================ */
+function countTodayLabel(m, a) {
+  const t0 = startOfDay(Date.now());
+  const es = m.entries.filter(e => e.activityId === a.id && e.startedAt >= t0);
+  if (!es.length) return a.unit ? 'Touche pour saisir' : '1 tap = noté';
+  return "Aujourd'hui : " + (a.unit ? qtyLabel(es.reduce((s, e) => s + (e.quantity || 0), 0), a.unit) : qtyLabel(es.length));
+}
+
 function Home() {
   const m = useApp();
   const now = useNow(30000);
@@ -897,6 +979,7 @@ function Home() {
   const lastExport = m.settings.lastExportAt || m.settings.installedAt || now;
   const needBackup = m.entries.length > 0 && now - lastExport > 7 * DAY && !m.backupDismissed;
   const tapFav = (a) => {
+    if (isCountAct(a)) { m.quickCount(a); return; }
     if (m.timer && m.timer.activityId === a.id) { m.open({ type: 'timerFull' }); return; }
     m.startTimer({ activityId: a.id, itemName: m.lastItem[a.id] || '' });
   };
@@ -923,7 +1006,7 @@ function Home() {
             return (
               <button key={a.id} className={'fav' + (run ? ' running' : '')} onClick={() => tapFav(a)} style={{ background: `linear-gradient(160deg, ${hexA(c?.color, .22)}, var(--card) 70%)` }}>
                 <div className="fe">{a.emoji}</div>
-                <div><div className="fn">{a.name}</div><div className="fc">{run ? '● En cours' : (m.lastItem[a.id] || c?.name)}</div></div>
+                <div><div className="fn">{a.name}</div><div className="fc">{run ? '● En cours' : isCountAct(a) ? countTodayLabel(m, a) : (m.lastItem[a.id] || c?.name)}</div></div>
               </button>
             );
           })}
@@ -974,7 +1057,7 @@ function DayGroups({ entries }) {
   });
   return groups.map(g => (
     <Fragment key={g.day}>
-      <div className="daygroup-h">{dayLabel(g.day)}<span>{fmtDur(g.list.reduce((s, e) => s + e.durationSec, 0))}</span></div>
+      <div className="daygroup-h">{dayLabel(g.day)}<span>{(t => t > 0 ? fmtDur(t) : plural(g.list.length, 'enregistrement'))(g.list.reduce((s, e) => s + e.durationSec, 0))}</span></div>
       <div className="card tight">{g.list.map(e => <EntryRow key={e.id} e={e} onClick={() => m.open({ type: 'entry', entry: e })} />)}</div>
     </Fragment>
   ));
@@ -1077,9 +1160,9 @@ function DayBar({ entries, day }) {
     <div className="card" style={{ padding: '14px 14px 8px' }}>
       <div style={{ position: 'relative', height: 26, borderRadius: 8, background: 'var(--card-2)', overflow: 'hidden' }}>
         {entries.map(x => {
-          const s = Math.max(x.startedAt, day), e = Math.min(x.endedAt, day + DAY);
+          const s = Math.max(x.startedAt, day), e = isCount(x) ? s + 5 * 60000 : Math.min(x.endedAt, day + DAY);
           if (e <= s) return null;
-          return <div key={x.id} style={{ position: 'absolute', top: 0, bottom: 0, left: ((s - day) / DAY * 100) + '%', width: Math.max(.5, (e - s) / DAY * 100) + '%', background: catColorOf(m, x.activityId) }} />;
+          return <div key={x.id} style={{ position: 'absolute', top: isCount(x) ? 6 : 0, bottom: isCount(x) ? 6 : 0, left: ((s - day) / DAY * 100) + '%', width: Math.max(.5, (e - s) / DAY * 100) + '%', background: catColorOf(m, x.activityId) }} />;
         })}
       </div>
       <div className="row small muted" style={{ justifyContent: 'space-between', marginTop: 4, fontSize: 11 }}>{[0, 6, 12, 18, 24].map(h => <span key={h}>{h} h</span>)}</div>
@@ -1096,7 +1179,7 @@ function TimelineView({ entries, filter, setFilter }) {
   // couloirs pour les chevauchements
   const lanes = [];
   const placed = list.map(x => {
-    const s = Math.max(x.startedAt, day), e = Math.min(x.endedAt, day + DAY);
+    const s = Math.max(x.startedAt, day), e = isCount(x) ? Math.min(day + DAY, s + 30 * 60000) : Math.min(x.endedAt, day + DAY);
     let li = lanes.findIndex(end => end <= s);
     if (li < 0) { li = lanes.length; lanes.push(e); } else lanes[li] = e;
     return { x, s, e, li };
@@ -1121,8 +1204,8 @@ function TimelineView({ entries, filter, setFilter }) {
           const top = (s - day) / 3600000 * H, h = Math.max(4, (e - s) / 3600000 * H - 2);
           const it = itemName(m, x.itemId);
           return <button key={x.id} className="blk" onClick={() => m.open({ type: 'entry', entry: x })}
-            style={{ top, height: h, left: `calc(${li / nl * 100}% + 4px)`, width: `calc(${100 / nl}% - 6px)`, background: catColorOf(m, x.activityId), fontSize: h < 16 ? 10 : 12, paddingTop: h < 16 ? 0 : 2 }}>
-            {h >= 12 ? `${a?.emoji || ''} ${a?.name || ''}${it ? ' · ' + it : ''}` : ''}{h >= 32 ? <div style={{ fontWeight: 500, opacity: .8 }}>{hm(x.startedAt)} – {hm(x.endedAt)} · {fmtDur(x.durationSec)}</div> : null}
+            style={{ top, height: h, borderRadius: isCount(x) ? 12 : 8, opacity: isCount(x) ? .9 : 1, left: `calc(${li / nl * 100}% + 4px)`, width: `calc(${100 / nl}% - 6px)`, background: catColorOf(m, x.activityId), fontSize: h < 16 ? 10 : 12, paddingTop: h < 16 ? 0 : 2 }}>
+            {isCount(x) ? `${a?.emoji || ''} ${a?.unit ? qtyLabel(x.quantity, a.unit) : a?.name + ' ✓'}${it ? ' · ' + it : ''}` : h >= 12 ? `${a?.emoji || ''} ${a?.name || ''}${it ? ' · ' + it : ''}` : ''}{h >= 32 && !isCount(x) ? <div style={{ fontWeight: 500, opacity: .8 }}>{hm(x.startedAt)} – {hm(x.endedAt)} · {fmtDur(x.durationSec)}</div> : null}
           </button>;
         })}
       </div>
@@ -1131,7 +1214,7 @@ function TimelineView({ entries, filter, setFilter }) {
 }
 
 /* ============================ Graphiques SVG ============================ */
-function Donut({ slices, total, size = 220, onPick, centerLabel }) {
+function Donut({ slices, total, size = 220, onPick, centerLabel, centerValue }) {
   const r = size / 2 - 22, C = 2 * Math.PI * r, sw = 30;
   let off = 0;
   const gap = slices.length > 1 ? Math.min(3, C * 0.004) : 0;
@@ -1145,7 +1228,7 @@ function Donut({ slices, total, size = 220, onPick, centerLabel }) {
           style={{ cursor: onPick ? 'pointer' : 'default' }} onClick={() => onPick && onPick(s)} />;
         off += len; return el;
       })}
-      <text x={size/2} y={size/2 - 2} textAnchor="middle" fill="#f1efe9" fontSize="26" fontWeight="800">{fmtDur(total)}</text>
+      <text x={size/2} y={size/2 - 2} textAnchor="middle" fill="#f1efe9" fontSize="26" fontWeight="800">{centerValue != null ? centerValue : fmtDur(total)}</text>
       <text x={size/2} y={size/2 + 20} textAnchor="middle" fill="#8f8d89" fontSize="13" fontWeight="600">{centerLabel || 'au total'}</text>
     </svg>
   );
@@ -1156,13 +1239,19 @@ function niceStep(maxSec) {
   const maxMin = maxSec / 60;
   return (steps.find(s => maxMin / s <= 4) || steps[steps.length - 1]) * 60;
 }
+function niceNum(max) {
+  const steps = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000, 50000, 100000];
+  return steps.find(s => max / s <= 4) || steps[steps.length - 1];
+}
+const shortNum = v => v >= 10000 ? Math.round(v / 1000) + 'k' : String(v);
 const shortDur = sec => { const m = Math.round(sec / 60); return m < 60 ? `${m}m` : (m % 60 ? `${Math.floor(m / 60)}h${pad(m % 60)}` : `${m / 60}h`); };
 
-function StackedBars({ bars, order, colors, labels, highlight, onPick }) {
+function StackedBars({ bars, order, colors, labels, highlight, onPick, num }) {
   const W = 340, H = 180, L = 34, B = 22, T = 8;
   const totals = bars.map(b => Object.values(b).reduce((a, x) => a + x, 0));
   const max = Math.max(...totals, 0);
-  const step = niceStep(Math.max(max, 60));
+  const step = num ? niceNum(Math.max(max, 1)) : niceStep(Math.max(max, 60));
+  const fmtY = num ? shortNum : shortDur;
   const top = Math.max(step, Math.ceil(max / step) * step);
   const n = bars.length, pw = W - L - 4, slot = pw / n, bw = Math.max(2, Math.min(26, slot * .68));
   const y = v => T + (H - T - B) * (1 - v / top);
@@ -1170,7 +1259,7 @@ function StackedBars({ bars, order, colors, labels, highlight, onPick }) {
   return (
     <svg viewBox={`0 0 ${W} ${H}`} width="100%" className="svgchart" style={{ display: 'block' }}>
       {ticks.map(v => <g key={v}><line x1={L} x2={W} y1={y(v)} y2={y(v)} stroke="rgba(255,255,255,.07)" />
-        <text x={L - 6} y={y(v) + 4} textAnchor="end" fontSize="10" fill="#8f8d89">{v ? shortDur(v) : '0'}</text></g>)}
+        <text x={L - 6} y={y(v) + 4} textAnchor="end" fontSize="10" fill="#8f8d89">{v ? fmtY(v) : '0'}</text></g>)}
       {bars.map((b, i) => {
         let acc = 0;
         const x = L + 2 + slot * i + (slot - bw) / 2;
@@ -1186,10 +1275,11 @@ function StackedBars({ bars, order, colors, labels, highlight, onPick }) {
   );
 }
 
-function LineChart({ values, labels, color = '#f0715f' }) {
+function LineChart({ values, labels, color = '#f0715f', num }) {
   const W = 340, H = 160, L = 34, B = 22, T = 14, R = 10;
   const max = Math.max(...values, 0);
-  const step = niceStep(Math.max(max, 60));
+  const step = num ? niceNum(Math.max(max, 1)) : niceStep(Math.max(max, 60));
+  const fmtY = num ? shortNum : shortDur;
   const top = Math.max(step, Math.ceil(max / step) * step);
   const n = values.length;
   const x = i => L + (W - L - R) * (n === 1 ? .5 : i / (n - 1));
@@ -1202,7 +1292,7 @@ function LineChart({ values, labels, color = '#f0715f' }) {
     <svg viewBox={`0 0 ${W} ${H}`} width="100%" className="svgchart" style={{ display: 'block' }}>
       <defs><linearGradient id={gid} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={color} stopOpacity=".35" /><stop offset="1" stopColor={color} stopOpacity="0" /></linearGradient></defs>
       {ticks.map(v => <g key={v}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="rgba(255,255,255,.07)" />
-        <text x={L - 6} y={y(v) + 4} textAnchor="end" fontSize="10" fill="#8f8d89">{v ? shortDur(v) : '0'}</text></g>)}
+        <text x={L - 6} y={y(v) + 4} textAnchor="end" fontSize="10" fill="#8f8d89">{v ? fmtY(v) : '0'}</text></g>)}
       <polygon points={`${x(0)},${y(0)} ${pts} ${x(n - 1)},${y(0)}`} fill={`url(#${gid})`} />
       <polyline points={pts} fill="none" stroke={color} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
       {values.map((v, i) => <circle key={i} cx={x(i)} cy={y(v)} r={i === n - 1 ? 4.5 : 2.6} fill={i === n - 1 ? color : '#1b1b1d'} stroke={color} strokeWidth="2" />)}
@@ -1215,7 +1305,7 @@ function LineChart({ values, labels, color = '#f0715f' }) {
 function computeStats(m, scope, period, anchor) {
   const now = Date.now();
   const level = scope.actId ? 2 : scope.catId ? 1 : 0;
-  let ents = m.entries;
+  let ents = m.entries.filter(e => !isCount(e));
   if (level === 2) ents = ents.filter(e => e.activityId === scope.actId);
   else if (level === 1) ents = ents.filter(e => m.actById[e.activityId]?.categoryId === scope.catId);
   const keyOf = level === 0 ? (e => String(m.actById[e.activityId]?.categoryId ?? 'x')) : level === 1 ? (e => String(e.activityId)) : (e => e.itemId ? String(e.itemId) : 'none');
@@ -1280,6 +1370,162 @@ function computeStats(m, scope, period, anchor) {
 
   return { level, groups, total, count, bars, labels, highlight, order: groups.map(g => g.key), colors: Object.fromEntries(groups.map(g => [g.key, g.color])),
     evo, evoLabels, prevTotal, ongoing, activeDays, daysElapsed, monthsElapsed, first, allTotal, allActive: allDays.size, spanDays, scopeColor, allCount: ents.length };
+}
+
+function periodBuckets(period, s, e) {
+  const now = Date.now(), buckets = [], labels = []; let highlight = -1;
+  const d0 = new Date(s);
+  if (period === 'day') for (let h = 0; h < 24; h++) { buckets.push([new Date(s).setHours(h), new Date(s).setHours(h + 1)]); labels.push(h % 6 === 0 ? `${h}h` : ''); if (now >= buckets[h][0] && now < buckets[h][1]) highlight = h; }
+  else if (period === 'week') for (let i = 0; i < 7; i++) { const a = addDays(s, i); buckets.push([a, addDays(a, 1)]); labels.push('LMMJVSD'[i]); if (sameDay(a, now)) highlight = i; }
+  else if (period === 'month') for (let a = s, i = 0; a < e; a = addDays(a, 1), i++) { buckets.push([a, addDays(a, 1)]); labels.push((i === 0 || (i + 1) % 5 === 0) ? String(i + 1) : ''); if (sameDay(a, now)) highlight = i; }
+  else for (let i = 0; i < 12; i++) { const a = new Date(d0.getFullYear(), i, 1).getTime(); buckets.push([a, new Date(d0.getFullYear(), i + 1, 1).getTime()]); labels.push('JFMAMJJASOND'[i]); if (now >= a && now < buckets[i][1]) highlight = i; }
+  return { buckets, labels, highlight };
+}
+
+/* Stats d'une activité compteur */
+function computeCountStats(m, act, period, anchor) {
+  const now = Date.now();
+  const ents = m.entries.filter(e => e.activityId === act.id && isCount(e));
+  const val = e => act.unit ? (e.quantity || 0) : 1;
+  const sumV = list => list.reduce((a, e) => a + val(e), 0);
+  const [s, e] = periodRange(period, anchor);
+  const inRange = (a, b) => ents.filter(x => x.startedAt >= a && x.startedAt < b);
+  const inP = inRange(s, e);
+  const total = sumV(inP), times = inP.length;
+  const gm = {};
+  inP.forEach(x => { const k = x.itemId ? String(x.itemId) : 'none'; if (!gm[k]) gm[k] = { key: k, value: 0, count: 0 }; gm[k].value += val(x); gm[k].count++; });
+  const groups = Object.values(gm).sort((a, b) => b.value - a.value);
+  const catColor = m.catById[act.categoryId]?.color;
+  let rank = 0;
+  groups.forEach(g => { if (g.key === 'none') { g.name = 'Non précisé'; g.color = groups.length === 1 ? catColor : NONE_COLOR; g.muted = groups.length > 1; } else { g.name = m.itemById[g.key]?.name || '?'; g.color = shade(catColor, rank++); } });
+  const { buckets, labels, highlight } = periodBuckets(period, s, e);
+  const bars = buckets.map(([a, b]) => { const per = {}; inRange(a, b).forEach(x => { const k = x.itemId ? String(x.itemId) : 'none'; per[k] = (per[k] || 0) + val(x); }); return per; });
+  const N = { day: 14, week: 12, month: 12, year: 5 }[period];
+  const evo = [], evoLabels = [];
+  for (let i = N - 1; i >= 0; i--) {
+    const [a, b] = periodRange(period, shiftPeriod(period, anchor, -i));
+    evo.push(sumV(inRange(a, b)));
+    const dd = new Date(a);
+    evoLabels.push(period === 'year' ? String(dd.getFullYear()) : period === 'month' ? MONTHS_S[dd.getMonth()].replace('.', '') : `${dd.getDate()}/${dd.getMonth() + 1}`);
+  }
+  const ongoing = now >= s && now < e;
+  const [ps, pe] = periodRange(period, shiftPeriod(period, anchor, -1));
+  const prevTotal = sumV(inRange(ps, ongoing ? Math.min(pe, ps + (now - s)) : pe));
+  const moments = [0, 0, 0, 0]; inP.forEach(x => moments[momentOf(x.startedAt)] += val(x));
+  const activeDays = new Set(inP.map(x => startOfDay(x.startedAt))).size;
+  const daysElapsed = Math.max(1, Math.round((startOfDay(Math.min(e - 1, now)) - s) / DAY) + 1);
+  const recordP = inP.reduce((r, x) => (!r || (x.quantity || 0) > (r.quantity || 0)) ? x : r, null);
+  const recordAll = ents.reduce((r, x) => (!r || (x.quantity || 0) > (r.quantity || 0)) ? x : r, null);
+  const first = ents.length ? Math.min(...ents.map(x => x.startedAt)) : null;
+  const spanDays = first ? Math.max(1, Math.round((startOfDay(now) - startOfDay(first)) / DAY) + 1) : 0;
+  return { total, times, groups, bars, labels, highlight, order: groups.map(g => g.key), colors: Object.fromEntries(groups.map(g => [g.key, g.color])),
+    evo, evoLabels, prevTotal, ongoing, moments, activeDays, daysElapsed, recordP, recordAll, first, spanDays,
+    allTotal: sumV(ents), allTimes: ents.length, allActive: new Set(ents.map(x => startOfDay(x.startedAt))).size, catColor };
+}
+
+function CountStats({ m, act, period, anchor, setPeriodAnchor }) {
+  const st = useMemo(() => computeCountStats(m, act, period, anchor), [m.entries, m.items, act, period, anchor]);
+  const u = act.unit;
+  const fmtV = v => u ? qtyLabel(Math.round(v), u) : qtyLabel(Math.round(v * 10) / 10);
+  const diff = st.prevTotal > 0 ? Math.round((st.total - st.prevTotal) / st.prevTotal * 100) : null;
+  const pickBar = i => {
+    const [s] = periodRange(period, anchor);
+    if (period === 'week' || period === 'month') setPeriodAnchor('day', addDays(s, i));
+    else if (period === 'year') setPeriodAnchor('month', new Date(new Date(s).getFullYear(), i, 1).getTime());
+  };
+  const mMax = Math.max(1, ...st.moments);
+  return <>
+    <div className="hero">
+      <div className="lbl">{u ? 'Total' : 'Nombre de fois'} · {periodLabel(period, anchor)}</div>
+      <div className="big">{fmtV(st.total)}</div>
+      <div className="meta">
+        {u ? `${qtyLabel(st.times)} · ` : ''}
+        {diff !== null ? `${diff >= 0 ? '+' : ''}${diff} % vs ${PREV_LABEL[period]}${st.ongoing ? ' (au même moment)' : ''}` : st.total > 0 ? `Rien sur ${PREV_LABEL[period]}` : 'Rien sur cette période'}
+      </div>
+    </div>
+    {st.times > 0 && <>
+      <div className="stat-grid">
+        {period !== 'day' && <div className="stat"><div className="k">Jours actifs</div><div className="v">{st.activeDays} / {st.daysElapsed}</div></div>}
+        {period !== 'day' && <div className="stat"><div className="k">Par jour (tous les jours)</div><div className="v">{u ? qtyLabel(Math.round(st.total / st.daysElapsed), u) : qtyLabel(Math.round(st.total / st.daysElapsed * 10) / 10)}</div></div>}
+        {u && <div className="stat"><div className="k">Moyenne par fois</div><div className="v">{qtyLabel(Math.round(st.total / st.times), u)}</div></div>}
+        {u && st.recordP && <div className="stat"><div className="k">Record de la période</div><div className="v">{qtyLabel(st.recordP.quantity, u)}</div></div>}
+        {period !== 'day' && <div className="stat"><div className="k">Par jour actif</div><div className="v">{fmtV(st.total / st.activeDays)}</div></div>}
+      </div>
+      {st.groups.length > 1 || st.groups[0]?.key !== 'none' ? <>
+        <div className="h2" style={{ fontSize: 17 }}><span>Par élément</span></div>
+        <div className="card"><Donut slices={st.groups} total={st.total} centerValue={u ? st.total.toLocaleString('fr-FR') : String(st.total)} centerLabel={u || 'fois'} /></div>
+        <div className="card tight">
+          {st.groups.map(g => (
+            <div key={g.key} className="legend-row">
+              <span className="dot" style={{ background: g.color, width: 12, height: 12, borderRadius: 6 }} />
+              <div className="li-main">
+                <div className="row"><span className="li-title" style={{ flex: 1, color: g.muted ? 'var(--muted)' : undefined }}>{g.name}</span><span className="li-right">{fmtV(g.value)}</span></div>
+                <div className="row small muted" style={{ marginTop: 2 }}><span style={{ flex: 1 }}>{u ? qtyLabel(g.count) : ''}</span><span>{Math.round(g.value / st.total * 100)} %</span></div>
+                <div className="bar-bg"><div className="bar-fg" style={{ width: (g.value / st.groups[0].value * 100) + '%', background: g.color }} /></div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </> : null}
+      <div className="h2" style={{ fontSize: 17 }}><span>{period === 'day' ? 'Par heure' : period === 'year' ? 'Par mois' : 'Par jour'}</span></div>
+      <div className="card"><StackedBars num bars={st.bars} order={st.order} colors={st.colors} labels={st.labels} highlight={st.highlight} onPick={period === 'day' ? null : pickBar} /></div>
+      <div className="h2" style={{ fontSize: 17 }}><span>Moment de la journée</span></div>
+      <div className="card">
+        {MOMENTS.map(([name, a, b], i) => (
+          <div key={name} style={{ marginBottom: i < 3 ? 12 : 0 }}>
+            <div className="row small"><span style={{ flex: 1, fontWeight: 600 }}>{name} <span className="muted" style={{ fontWeight: 400 }}>({a} h – {b} h)</span></span><b>{fmtV(st.moments[i])}</b></div>
+            <div className="bar-bg"><div className="bar-fg" style={{ width: (st.moments[i] / mMax * 100) + '%', background: st.catColor }} /></div>
+          </div>
+        ))}
+      </div>
+    </>}
+    <div className="h2" style={{ fontSize: 17 }}><span>Évolution</span><small>{{ day: '14 derniers jours', week: '12 dernières semaines', month: '12 derniers mois', year: '5 dernières années' }[period]}</small></div>
+    <div className="card"><LineChart num values={st.evo} labels={st.evoLabels} color={st.catColor || '#f0715f'} /></div>
+    {st.allTimes > 0 && <>
+      <div className="h2" style={{ fontSize: 17 }}><span>Depuis le début</span><small>{new Date(st.first).toLocaleDateString('fr-FR')}</small></div>
+      <div className="stat-grid">
+        <div className="stat"><div className="k">Total</div><div className="v">{fmtV(st.allTotal)}</div></div>
+        {u && <div className="stat"><div className="k">Nombre de fois</div><div className="v">{st.allTimes}</div></div>}
+        <div className="stat"><div className="k">Jours actifs</div><div className="v">{st.allActive} / {st.spanDays}</div></div>
+        {u && st.recordAll && <div className="stat"><div className="k">Record ({new Date(st.recordAll.startedAt).toLocaleDateString('fr-FR')})</div><div className="v">{qtyLabel(st.recordAll.quantity, u)}</div></div>}
+        <div className="stat"><div className="k">Par mois</div><div className="v">{st.spanDays >= 28 ? fmtV(st.allTotal / (st.spanDays / 30.4375)) : <span className="small muted">pas encore assez de recul</span>}</div></div>
+      </div>
+    </>}
+  </>;
+}
+
+/* Section « Compteurs » sous les stats de temps */
+function CountersSection({ m, scope, period, anchor }) {
+  if (scope.actId) return null;
+  const [s, e] = periodRange(period, anchor);
+  const now = Date.now();
+  const ongoing = now >= s && now < e;
+  const [ps, pe] = periodRange(period, shiftPeriod(period, anchor, -1));
+  const pEnd = ongoing ? Math.min(pe, ps + (now - s)) : pe;
+  const rows = m.activities.filter(a => isCountAct(a) && (!scope.catId || a.categoryId === scope.catId)).map(a => {
+    const es = m.entries.filter(x => x.activityId === a.id && isCount(x));
+    const v = x => a.unit ? (x.quantity || 0) : 1;
+    const cur = es.filter(x => x.startedAt >= s && x.startedAt < e), prev = es.filter(x => x.startedAt >= ps && x.startedAt < pEnd);
+    return { a, times: cur.length, total: cur.reduce((t, x) => t + v(x), 0), prevTotal: prev.reduce((t, x) => t + v(x), 0) };
+  }).filter(r => r.times > 0 || (!r.a.archived && !m.catById[r.a.categoryId]?.archived));
+  if (!rows.length) return null;
+  return <>
+    <div className="h2" style={{ fontSize: 17 }}><span>Compteurs</span><small>{periodLabel(period, anchor)}</small></div>
+    <div className="card tight">
+      {rows.map(({ a, times, total, prevTotal }) => {
+        const diff = prevTotal > 0 ? Math.round((total - prevTotal) / prevTotal * 100) : null;
+        return (
+          <button key={a.id} className="list-item" onClick={() => m.open({ type: 'activity', id: a.id })}>
+            <Emo emoji={a.emoji} color={catColorOf(m, a.id)} />
+            <div className="li-main"><div className="li-title">{a.name}</div>
+              <div className="li-sub">{a.unit ? qtyLabel(times) + ' · ' : ''}{diff !== null ? `${diff >= 0 ? '+' : ''}${diff} % vs ${PREV_LABEL[period]}` : (times ? 'Nouveau sur la période' : 'Rien sur la période')}</div></div>
+            <div className="li-right" style={{ color: times ? 'var(--accent)' : 'var(--muted)' }}>{a.unit ? qtyLabel(total, a.unit) : qtyLabel(times)}</div>
+            <span className="muted"><Icon name="chev" size={16} /></span>
+          </button>
+        );
+      })}
+    </div>
+  </>;
 }
 
 function StatsBody({ m, scope, period, anchor, setPeriodAnchor, onZoom }) {
@@ -1377,6 +1623,7 @@ function Stats() {
         {act && <><span className="sep">›</span><span className="cur">{act.emoji} {act.name}</span></>}
       </div>
       <StatsBody m={m} scope={scope} period={period} anchor={anchor} onZoom={zoom} setPeriodAnchor={(p, a) => { setPeriod(p); setAnchor(a); }} />
+      <CountersSection m={m} scope={scope} period={period} anchor={anchor} />
       {act && <button className="btn soft" style={{ marginTop: 12 }} onClick={() => m.open({ type: 'activity', id: act.id })}>Page de l'activité {act.emoji}</button>}
     </div>
   );
@@ -1395,7 +1642,9 @@ function ActivityPage({ id, onClose }) {
     <Sheet title={`${a.emoji} ${a.name}`} onClose={onClose} full right={<button className="chip" onClick={() => m.open({ type: 'activityEdit', id })}><Icon name="edit" size={16} /></button>}>
       <div className="sub" style={{ marginTop: -8 }}>{c?.emoji} {c?.name}{a.archived ? ' · archivée' : ''}</div>
       <PeriodControls period={period} anchor={anchor} setPeriod={setPeriod} setAnchor={setAnchor} />
-      <StatsBody m={m} scope={{ catId: a.categoryId, actId: id }} period={period} anchor={anchor} onZoom={() => {}} setPeriodAnchor={(p, x) => { setPeriod(p); setAnchor(x); }} />
+      {isCountAct(a)
+        ? <CountStats m={m} act={a} period={period} anchor={anchor} setPeriodAnchor={(p, x) => { setPeriod(p); setAnchor(x); }} />
+        : <StatsBody m={m} scope={{ catId: a.categoryId, actId: id }} period={period} anchor={anchor} onZoom={() => {}} setPeriodAnchor={(p, x) => { setPeriod(p); setAnchor(x); }} />}
       <div className="h2" style={{ fontSize: 17 }}><span>Historique</span><small>{plural(list.length, 'enregistrement')}</small></div>
       {list.length ? <DayGroups entries={list.slice(0, limit)} /> : <div className="card empty">Aucun enregistrement.</div>}
       {list.length > limit && <button className="btn" style={{ marginTop: 12 }} onClick={() => setLimit(limit + 100)}>Afficher plus</button>}
@@ -1423,10 +1672,10 @@ function buildBackup(m) {
 }
 function buildCSV(m) {
   const q = v => { v = String(v ?? ''); return /[";\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  const rows = [['date', 'heure de début', 'heure de fin', 'durée (min)', 'catégorie', 'activité', 'élément', 'note']];
+  const rows = [['date', 'heure de début', 'heure de fin', 'durée (min)', 'catégorie', 'activité', 'élément', 'note', 'quantité', 'unité']];
   [...m.entries].sort((a, b) => a.startedAt - b.startedAt).forEach(e => {
     const a = m.actById[e.activityId], c = a && m.catById[a.categoryId];
-    rows.push([dateInput(e.startedAt), hm(e.startedAt), hm(e.endedAt), Math.round(e.durationSec / 60), c?.name || '', a?.name || '', itemName(m, e.itemId), e.note || '']);
+    rows.push([dateInput(e.startedAt), hm(e.startedAt), hm(e.endedAt), Math.round(e.durationSec / 60), c?.name || '', a?.name || '', itemName(m, e.itemId), e.note || '', isCount(e) ? (e.quantity || 1) : '', isCount(e) ? (a?.unit || 'fois') : '']);
   });
   return '﻿' + rows.map(r => r.map(q).join(';')).join('\r\n');
 }
@@ -1521,6 +1770,9 @@ function ActivitySheet({ id, presetCat, onClose }) {
   const [catId, setCat] = useState(a?.categoryId || presetCat || m.activeCats[0]?.id);
   const [fav, setFav] = useState(!!a?.favorite);
   const [thr, setThr] = useState(String((a?.forgotThresholdMin || 240) / 60));
+  const [mode, setMode] = useState(a?.mode === 'count' ? 'count' : 'duration');
+  const [unit, setUnit] = useState(a?.unit || '');
+  const hasEntries = !!a && m.entriesAll.some(e => e.activityId === a.id);
   const [showArchivedItems, setSAI] = useState(false);
   const [err, setErr] = useState('');
   const items = a ? m.items.filter(i => i.activityId === a.id && !i.mergedInto) : [];
@@ -1529,7 +1781,7 @@ function ActivitySheet({ id, presetCat, onClose }) {
     if (!name.trim()) return setErr('Donne un nom à l\'activité.');
     if (!catId) return setErr('Choisis une catégorie.');
     const t = Math.round(parseFloat(String(thr).replace(',', '.')) * 60);
-    const rec = { name: name.trim(), emoji: emoji.trim() || '⭐', categoryId: +catId, favorite: fav ? 1 : 0, forgotThresholdMin: t > 0 ? t : 240 };
+    const rec = { name: name.trim(), emoji: emoji.trim() || '⭐', categoryId: +catId, favorite: fav ? 1 : 0, forgotThresholdMin: t > 0 ? t : 240, mode, unit: mode === 'count' ? unit.trim() : '' };
     if (a) {
       if (+catId !== a.categoryId) rec.order = Math.max(-1, ...m.activities.filter(x => x.categoryId === +catId).map(x => x.order)) + 1;
       await db.activities.update(a.id, rec);
@@ -1560,9 +1812,16 @@ function ActivitySheet({ id, presetCat, onClose }) {
         <select className="input" value={catId || ''} onChange={e => setCat(+e.target.value)}>
           {catOptions.map(c => <option key={c.id} value={c.id}>{c.emoji} {c.name}</option>)}
         </select></div>
+      <span className="flabel">Mode de suivi</span>
+      {hasEntries
+        ? <div className="setrow"><span style={{ flex: 1 }}>{mode === 'count' ? '✓ Compteur' : '⏱ Durée'}</span><span className="small muted" style={{ maxWidth: '60%', textAlign: 'right' }}>Non modifiable : l'activité a déjà des enregistrements</span></div>
+        : <Seg value={mode} onChange={setMode} options={[['duration', '⏱ Durée'], ['count', '✓ Compteur']]} />}
+      {mode === 'count' && <div className="field"><label>Unité (facultatif) : laisse vide pour compter juste les fois</label>
+        <input className="input" value={unit} onChange={e => setUnit(e.target.value)} placeholder="Ex. pompes" />
+        {hasEntries && <div className="small muted" style={{ margin: '6px 4px 0' }}>Changer l'unité ne modifie pas les nombres déjà enregistrés.</div>}</div>}
       <div className="setrow"><span style={{ flex: 1 }}>★ Favori sur l'accueil</span><Toggle on={fav} onChange={setFav} /></div>
-      <div className="field"><label>Chrono oublié : me demander après (heures)</label>
-        <input className="input" type="number" inputMode="decimal" min="0.5" step="0.5" value={thr} onChange={e => setThr(e.target.value)} /></div>
+      {mode === 'duration' && <div className="field"><label>Chrono oublié : me demander après (heures)</label>
+        <input className="input" type="number" inputMode="decimal" min="0.5" step="0.5" value={thr} onChange={e => setThr(e.target.value)} /></div>}
       {err && <div className="err">{err}</div>}
       <button className="btn primary" onClick={save}>{a ? 'Enregistrer' : 'Créer'}</button>
       {a && <>
@@ -1698,7 +1957,7 @@ function SettingsPage() {
                   <button className="row" style={{ flex: 1, minWidth: 0, textAlign: 'left' }} onClick={() => m.open({ type: 'activityEdit', id: a.id })}>
                     <Emo emoji={a.emoji} color={c.color} />
                     <div className="li-main"><div className="li-title">{a.name}</div>
-                      <div className="li-sub">{a.favorite ? '★ Favori · ' : ''}oubli après {fmtDur((a.forgotThresholdMin || 240) * 60)}</div></div>
+                      <div className="li-sub">{a.favorite ? '★ Favori · ' : ''}{isCountAct(a) ? 'Compteur' + (a.unit ? ' · ' + a.unit : '') : 'oubli après ' + fmtDur((a.forgotThresholdMin || 240) * 60)}</div></div>
                   </button>
                   <button className="ord" style={{ color: a.favorite ? 'var(--accent)' : undefined }} onClick={async () => { await db.activities.update(a.id, { favorite: a.favorite ? 0 : 1 }); bump(); }}><Icon name={a.favorite ? 'starf' : 'star'} size={16} /></button>
                   <button className="ord" disabled={i === 0} onClick={() => move(db.activities, acts, i, -1)}>▲</button>
@@ -1760,7 +2019,7 @@ function MiniTimer({ onOpen }) {
 function App() {
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    seedIfNeeded().then(() => { setReady(true); bump(); }).catch(e => { console.error(e); setReady(true); });
+    seedIfNeeded().then(migrateCounters).then(() => { setReady(true); bump(); }).catch(e => { console.error(e); setReady(true); });
     try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
   }, []);
   const data = useLiveQuery(async () => {
@@ -1786,7 +2045,12 @@ function App() {
   const closeTop = useCallback(() => setModals(s => s.slice(0, -1)), []);
   const ask = useCallback(opts => new Promise(res => setDialog({ ...opts, onDone: v => { setDialog(null); res(v); } })), []);
   const toastT = useRef(null);
-  const toast = useCallback(msg => { setToastMsg(msg); clearTimeout(toastT.current); toastT.current = setTimeout(() => setToastMsg(null), 2200); }, []);
+  const toast = useCallback((msg, action) => { setToastMsg({ msg, action }); clearTimeout(toastT.current); toastT.current = setTimeout(() => setToastMsg(null), action ? 5000 : 2200); }, []);
+  const quickCount = useCallback(async (a, extra) => {
+    if (a.unit) { open({ type: 'entry', presetActivity: a.id }); return; }
+    const id = await saveCount({ activityId: a.id, at: Date.now(), quantity: 1, itemName: extra?.itemName, note: extra?.note });
+    toast(`${a.emoji || '✓'} ${a.name} : noté`, { label: 'Ajouter des détails', run: async () => { const e = await db.entries.get(id); if (e) open({ type: 'entry', entry: e }); } });
+  }, []);
   const startTimer = useCallback(async p => {
     const mm = modelRef.current; const t = mm.timer;
     if (t) {
@@ -1824,16 +2088,16 @@ function App() {
   }, [!!model]);
 
   if (!model) return <div className="loading">Chargement…</div>;
-  const ctx = { ...model, open, close: closeTop, ask, toast, startTimer, draft, setDraft, exportJSON, backupDismissed, setBackupDismissed, setTab };
+  const ctx = { ...model, open, close: closeTop, ask, toast, startTimer, quickCount, draft, setDraft, exportJSON, backupDismissed, setBackupDismissed, setTab };
 
   const renderModal = (mo) => {
     const close = () => setModals(s => s.filter(x => x.key !== mo.key));
     switch (mo.type) {
-      case 'picker': return <ActivityPicker key={mo.key} onClose={close} onPick={id => { close(); mo.onPick(id); }} />;
+      case 'picker': return <ActivityPicker key={mo.key} only={mo.only} onClose={close} onPick={id => { close(); mo.onPick(id); }} />;
       case 'stop': return <StopSheet key={mo.key} forgotten={mo.forgotten} then={mo.then} onClose={close} />;
       case 'timerEdit': return <TimerEditSheet key={mo.key} onClose={close} />;
       case 'timerFull': return <TimerFull key={mo.key} onClose={close} />;
-      case 'entry': return <EntrySheet key={mo.key} entry={mo.entry} presetDay={mo.presetDay} onClose={close} />;
+      case 'entry': return <EntrySheet key={mo.key} entry={mo.entry} presetDay={mo.presetDay} presetActivity={mo.presetActivity} onClose={close} />;
       case 'activity': return <ActivityPage key={mo.key} id={mo.id} onClose={close} />;
       case 'activityEdit': return <ActivitySheet key={mo.key} id={mo.id} presetCat={mo.presetCat} onClose={close} />;
       case 'categoryEdit': return <CategorySheet key={mo.key} id={mo.id} onClose={close} />;
@@ -1854,7 +2118,7 @@ function App() {
       </nav>
       {modals.map(renderModal)}
       {dialog && <Dialog {...dialog} />}
-      {toastMsg && <div className="toast">{toastMsg}</div>}
+      {toastMsg && <div className="toast">{toastMsg.msg}{toastMsg.action && <button className="chip on" style={{ margin: '8px auto 0' }} onClick={() => { setToastMsg(null); toastMsg.action.run(); }}>{toastMsg.action.label}</button>}</div>}
     </Ctx.Provider>
   );
 }
